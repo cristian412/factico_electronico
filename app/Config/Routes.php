@@ -39,6 +39,16 @@ $routes->group('documentos', ['filter' => 'auth'], static function ($routes) {
     $routes->get('(:num)/archivo', 'DocumentosController::archivo/$1');
 });
 
+$routes->group('clientes/(:num)/cuentas', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'CuentaContableController::index/$1');
+    $routes->post('plantilla', 'CuentaContableController::cargarPlantilla/$1');
+    $routes->get('nuevo', 'CuentaContableController::nuevo/$1');
+    $routes->post('/', 'CuentaContableController::crear/$1');
+    $routes->get('(:num)/editar', 'CuentaContableController::editar/$1/$2');
+    $routes->post('(:num)', 'CuentaContableController::actualizar/$1/$2');
+    $routes->post('(:num)/eliminar', 'CuentaContableController::eliminar/$1/$2');
+});
+
 $routes->group('cobros', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'CobrosController::index');
     $routes->get('nuevo', 'CobrosController::nuevo');

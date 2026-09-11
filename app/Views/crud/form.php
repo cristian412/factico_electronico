@@ -2,6 +2,10 @@
 
 <h1><?= esc($titulo) ?></h1>
 
+<?php if ($ruta === 'clientes' && ! empty($valores['id'])) : ?>
+    <p style="margin-top:-8px;"><a href="<?= site_url('clientes/' . $valores['id'] . '/cuentas') ?>">📒 Ver plan de cuentas de este cliente</a></p>
+<?php endif; ?>
+
 <div class="card" style="max-width:640px;">
 <?php if (! empty($archivo)) : ?>
     <form action="<?= esc($accion) ?>" method="post" enctype="multipart/form-data">
