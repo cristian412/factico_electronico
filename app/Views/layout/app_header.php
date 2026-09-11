@@ -12,6 +12,7 @@
         <div class="who">
             <a href="<?= site_url('clientes') ?>">Clientes</a>
             <a href="<?= site_url('comprobantes') ?>">Comprobantes</a>
+            <a href="<?= site_url('documentos') ?>">Documentos</a>
             <span><?= esc(session()->get('nombre')) ?> · <?= esc(session()->get('rol')) ?></span>
             <a href="<?= site_url('logout') ?>" class="btn">Salir</a>
         </div>

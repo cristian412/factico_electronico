@@ -28,3 +28,13 @@ $routes->group('comprobantes', ['filter' => 'auth'], static function ($routes) {
     $routes->post('(:num)', 'ComprobantesController::actualizar/$1');
     $routes->post('(:num)/eliminar', 'ComprobantesController::eliminar/$1');
 });
+
+$routes->group('documentos', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'DocumentosController::index');
+    $routes->get('nuevo', 'DocumentosController::nuevo');
+    $routes->post('/', 'DocumentosController::crear');
+    $routes->get('(:num)/editar', 'DocumentosController::editar/$1');
+    $routes->post('(:num)', 'DocumentosController::actualizar/$1');
+    $routes->post('(:num)/eliminar', 'DocumentosController::eliminar/$1');
+    $routes->get('(:num)/archivo', 'DocumentosController::archivo/$1');
+});

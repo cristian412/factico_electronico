@@ -1,0 +1,194 @@
+<?php
+
+namespace App\Controllers;
+
+use App\Controllers\Crud\CrudController;
+use App\Models\Cliente;
+use App\Models\Documento;
+use App\Models\TipoDocumento;
+use CodeIgniter\Exceptions\PageNotFoundException;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
+
+class DocumentosController extends CrudController
+{
+    protected string $modelClass     = Documento::class;
+    protected string $ruta           = 'documentos';
+    protected string $titulo         = 'Documentos';
+    protected string $tituloSingular = 'Documento';
+
+    protected array $columnas = [
+        'cliente'      => 'Cliente',
+        'tipo'         => 'Tipo',
+        'periodo'      => 'Período',
+    ];
+
+    /** 'opciones' con closures no puede ser un valor por defecto de propiedad (ver ComprobantesController). */
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+
+        $this->campos = [
+            'cliente_id' => [
+                'label'      => 'Cliente',
+                'tipo'       => 'select',
+                'requerido'  => true,
+                'reglas'     => 'required|is_natural_no_zero',
+                'perteneceA' => Cliente::class,
+                'opciones'   => static fn () => array_column(
+                    model(Cliente::class)->orderBy('razon_social')->findAll(),
+                    'razon_social',
+                    'id'
+                ),
+            ],
+            'tipo_documento_id' => [
+                'label'      => 'Tipo de documento',
+                'tipo'       => 'select',
+                'requerido'  => true,
+                'reglas'     => 'required|is_natural_no_zero',
+                'perteneceA' => TipoDocumento::class,
+                'opciones'   => static fn () => model(TipoDocumento::class)->paraSelect(),
+            ],
+            'periodo' => [
+                'label'       => 'Período',
+                'tipo'        => 'text',
+                'placeholder' => '2026-09',
+                'requerido'   => true,
+                'reglas'      => 'required|regex_match[/^\d{4}-\d{2}$/]',
+            ],
+        ];
+    }
+
+    public function index()
+    {
+        $documentos = model(Documento::class)->orderBy('periodo', 'DESC')->findAll();
+        $clientes   = array_column(model(Cliente::class)->findAll(), 'razon_social', 'id');
+        $tipos      = model(TipoDocumento::class)->paraSelect();
+
+        foreach ($documentos as &$fila) {
+            $fila['cliente'] = $clientes[$fila['cliente_id']] ?? '?';
+            $fila['tipo']    = $tipos[$fila['tipo_documento_id']] ?? '?';
+        }
+
+        return view('crud/index', [
+            'titulo'   => $this->titulo,
+            'ruta'     => $this->ruta,
+            'columnas' => $this->columnas,
+            'filas'    => $documentos,
+        ]);
+    }
+
+    public function nuevo()
+    {
+        return view('crud/form', [
+            'titulo'  => 'Nuevo documento',
+            'ruta'    => $this->ruta,
+            'campos'  => $this->camposResueltos(),
+            'valores' => [],
+            'accion'  => site_url($this->ruta),
+            'archivo' => true, // le dice a la vista que agregue el <input type="file">
+        ]);
+    }
+
+    public function crear()
+    {
+        $archivoSubido = $this->request->getFile('archivo');
+        $archivoOk     = $archivoSubido && $archivoSubido->isValid() && ! $archivoSubido->hasMoved();
+
+        if (! $this->validate($this->reglas()) || ! $this->validarPertenencias()) {
+            return redirect()->to(site_url($this->ruta . '/nuevo'))->withInput()->with('errors', $this->validator->getErrors());
+        }
+
+        if (! $archivoOk) {
+            return redirect()->to(site_url($this->ruta . '/nuevo'))->withInput()->with('error', 'Falta subir el PDF del documento.');
+        }
+
+        $datos               = $this->datosDelFormulario(false);
+        $datos['usuario_id'] = session()->get('usuario_id');
+
+        $id = model(Documento::class)->insert($datos, true);
+
+        $this->guardarArchivo((int) $id, $archivoSubido);
+
+        return redirect()->to(site_url($this->ruta))->with('success', 'Documento guardado.');
+    }
+
+    public function editar($id)
+    {
+        $fila = $this->modelo()->find($id);
+
+        if (! $fila) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        return view('crud/form', [
+            'titulo'  => 'Editar documento',
+            'ruta'    => $this->ruta,
+            'campos'  => $this->camposResueltos(),
+            'valores' => $fila,
+            'accion'  => site_url($this->ruta . '/' . $id),
+            'archivo' => true,
+        ]);
+    }
+
+    public function actualizar($id)
+    {
+        $fila = $this->modelo()->find($id);
+
+        if (! $fila) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        if (! $this->validate($this->reglas()) || ! $this->validarPertenencias()) {
+            return redirect()->to(site_url($this->ruta . '/' . $id . '/editar'))->withInput()->with('errors', $this->validator->getErrors());
+        }
+
+        $datos               = $this->datosDelFormulario(true);
+        $datos['usuario_id'] = session()->get('usuario_id');
+
+        model(Documento::class)->update($id, $datos);
+
+        $archivoSubido = $this->request->getFile('archivo');
+        if ($archivoSubido && $archivoSubido->isValid() && ! $archivoSubido->hasMoved()) {
+            $this->guardarArchivo((int) $id, $archivoSubido);
+        }
+
+        return redirect()->to(site_url($this->ruta))->with('success', 'Documento actualizado.');
+    }
+
+    /** Sirve el PDF ya escapado del webroot, respetando el scoping de tenant de siempre. */
+    public function archivo($id)
+    {
+        $fila = model(Documento::class)->find($id);
+
+        if (! $fila || empty($fila['archivo'])) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        $ruta = WRITEPATH . 'uploads/documentos/' . $fila['contador_id'] . '/' . $fila['archivo'];
+
+        if (! is_file($ruta)) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        return $this->response
+            ->setContentType('application/pdf')
+            ->setBody(file_get_contents($ruta));
+    }
+
+    private function guardarArchivo(int $id, $archivoSubido): void
+    {
+        $contadorId = session()->get('contador_id');
+        $carpeta    = WRITEPATH . 'uploads/documentos/' . $contadorId;
+
+        if (! is_dir($carpeta)) {
+            mkdir($carpeta, 0755, true);
+        }
+
+        $nombre = $id . '.pdf';
+        $archivoSubido->move($carpeta, $nombre, true);
+
+        model(Documento::class)->skipValidation(true)->update($id, ['archivo' => $nombre]);
+    }
+}
