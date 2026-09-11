@@ -14,15 +14,20 @@
  * Ver App\Controllers\Crud\CrudController para cómo se arma `$campos`.
  */
 
-if (! function_exists('scaffold_form')) {
+if (! function_exists('scaffold_campos')) {
     /**
+     * Renderiza solo los campos (label + input), sin <form> ni submit —
+     * para cuando una pantalla necesita armar su propio <form> alrededor
+     * (ej. agregar un <input type="file"> o partir el layout en columnas,
+     * como la pantalla de carga de comprobantes). `scaffold_form()` es
+     * la envoltura simple para el caso común.
+     *
      * @param array<string, array<string, mixed>> $campos  nombre => ['label'=>, 'tipo'=>, 'opciones'=>, ...]
      * @param array<string, mixed>                 $valores valores actuales (nuevo = [])
      */
-    function scaffold_form(array $campos, array $valores, string $accion, string $submitLabel = 'Guardar'): string
+    function scaffold_campos(array $campos, array $valores): string
     {
-        $html = '<form action="' . esc($accion) . '" method="post">';
-        $html .= csrf_field();
+        $html = '';
 
         foreach ($campos as $nombre => $def) {
             $tipo  = $def['tipo'] ?? 'text';
@@ -54,11 +59,26 @@ if (! function_exists('scaffold_form')) {
                 $valor = esc((string) ($valores[$nombre] ?? ''));
                 $html .= "<textarea id=\"{$id}\" name=\"{$nombre}\" {$req}>{$valor}</textarea>";
             } else {
-                $valor = esc((string) ($valores[$nombre] ?? ''), 'attr');
-                $html .= "<input type=\"{$tipo}\" id=\"{$id}\" name=\"{$nombre}\" value=\"{$valor}\" {$req}>";
+                $valor       = esc((string) ($valores[$nombre] ?? ''), 'attr');
+                $placeholder = isset($def['placeholder']) ? ' placeholder="' . esc($def['placeholder'], 'attr') . '"' : '';
+                $html       .= "<input type=\"{$tipo}\" id=\"{$id}\" name=\"{$nombre}\" value=\"{$valor}\"{$placeholder} {$req}>";
             }
         }
 
+        return $html;
+    }
+}
+
+if (! function_exists('scaffold_form')) {
+    /**
+     * Envoltura simple: <form> + CSRF + scaffold_campos() + botón submit.
+     * El caso común de un CRUD sin necesidades especiales.
+     */
+    function scaffold_form(array $campos, array $valores, string $accion, string $submitLabel = 'Guardar'): string
+    {
+        $html  = '<form action="' . esc($accion) . '" method="post">';
+        $html .= csrf_field();
+        $html .= scaffold_campos($campos, $valores);
         $html .= '<div style="margin-top:22px;"><button type="submit">' . esc($submitLabel) . '</button></div>';
         $html .= '</form>';
 

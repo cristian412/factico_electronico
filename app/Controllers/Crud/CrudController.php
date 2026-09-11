@@ -62,7 +62,7 @@ abstract class CrudController extends BaseController
         return view('crud/form', [
             'titulo'  => 'Nuevo ' . $this->tituloSingular(),
             'ruta'    => $this->ruta,
-            'campos'  => $this->campos,
+            'campos'  => $this->camposResueltos(),
             'valores' => [],
             'accion'  => site_url($this->ruta),
         ]);
@@ -70,7 +70,7 @@ abstract class CrudController extends BaseController
 
     public function crear()
     {
-        if (! $this->validate($this->reglas())) {
+        if (! $this->validate($this->reglas()) || ! $this->validarPertenencias()) {
             return redirect()->to(site_url($this->ruta . '/nuevo'))->withInput()->with('errors', $this->validator->getErrors());
         }
 
@@ -90,7 +90,7 @@ abstract class CrudController extends BaseController
         return view('crud/form', [
             'titulo'  => 'Editar ' . $this->tituloSingular(),
             'ruta'    => $this->ruta,
-            'campos'  => $this->campos,
+            'campos'  => $this->camposResueltos(),
             'valores' => $fila,
             'accion'  => site_url($this->ruta . '/' . $id),
         ]);
@@ -104,7 +104,7 @@ abstract class CrudController extends BaseController
             throw PageNotFoundException::forPageNotFound();
         }
 
-        if (! $this->validate($this->reglas())) {
+        if (! $this->validate($this->reglas()) || ! $this->validarPertenencias()) {
             return redirect()->to(site_url($this->ruta . '/' . $id . '/editar'))->withInput()->with('errors', $this->validator->getErrors());
         }
 
@@ -165,6 +165,59 @@ abstract class CrudController extends BaseController
         }
 
         return $reglas;
+    }
+
+    /**
+     * Resuelve las 'opciones' de los selects que se declararon como
+     * callable (ej. `fn () => model(Cliente::class)->paraSelect()`) en
+     * vez de un array fijo — así el select refleja datos reales
+     * (y ya scopeados por tenant, si el modelo detrás es un TenantModel)
+     * en el momento de mostrar el formulario, no un array hardcodeado.
+     */
+    protected function camposResueltos(): array
+    {
+        $campos = $this->campos;
+
+        foreach ($campos as $nombre => &$def) {
+            if (($def['tipo'] ?? '') === 'select' && is_callable($def['opciones'] ?? null)) {
+                $def['opciones'] = ($def['opciones'])();
+            }
+        }
+
+        return $campos;
+    }
+
+    /**
+     * Campos marcados `perteneceA => Modelo::class` se validan contra
+     * ese modelo antes de guardar: si el id posteado no existe según
+     * `Modelo::find()`, se rechaza. Es la defensa contra un select
+     * manipulado a mano en el navegador — y como los modelos de tenant
+     * ya se auto-filtran, esto también evita que alguien cuelgue un
+     * comprobante de un cliente de OTRO estudio sin escribir nada de
+     * lógica de tenant acá.
+     */
+    protected function validarPertenencias(): bool
+    {
+        $ok = true;
+
+        foreach ($this->campos as $nombre => $def) {
+            if (empty($def['perteneceA'])) {
+                continue;
+            }
+
+            $valor = $this->request->getPost($nombre);
+
+            if ($valor === null || $valor === '') {
+                continue; // 'required' ya lo cubre si hacía falta
+            }
+
+            if (! model($def['perteneceA'])->find($valor)) {
+                $this->validator->setError($nombre, 'Seleccioná un valor válido.');
+                $ok = false;
+            }
+        }
+
+        return $ok;
     }
 
     protected function columnasPorDefecto(): array

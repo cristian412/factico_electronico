@@ -19,3 +19,12 @@ $routes->group('clientes', ['filter' => 'auth'], static function ($routes) {
     $routes->post('(:num)', 'ClientesController::actualizar/$1');
     $routes->post('(:num)/eliminar', 'ClientesController::eliminar/$1');
 });
+
+$routes->group('comprobantes', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'ComprobantesController::index');
+    $routes->get('nuevo', 'ComprobantesController::nuevo');
+    $routes->post('/', 'ComprobantesController::crear');
+    $routes->get('(:num)/editar', 'ComprobantesController::editar/$1');
+    $routes->post('(:num)', 'ComprobantesController::actualizar/$1');
+    $routes->post('(:num)/eliminar', 'ComprobantesController::eliminar/$1');
+});
