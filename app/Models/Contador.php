@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Models;
+
+/**
+ * El tenant. No se scopea a sí mismo (tenantColumn = null): un contador ve
+ * su propia fila por su id, no filtrando por otra columna.
+ */
+class Contador extends TenantModel
+{
+    protected ?string $tenantColumn = null;
+
+    protected $table            = 'contadores';
+    protected $primaryKey       = 'id';
+    protected $useAutoIncrement = true;
+    protected $returnType       = 'array';
+    protected $useSoftDeletes   = true;
+    protected $deletedField     = 'deleted_at';
+    protected $allowedFields    = [
+        'razon_social',
+        'ruc',
+        'dv',
+        'email_contacto',
+        'telefono',
+        'plan_id',
+        'limite_clientes_override',
+        'estado',
+    ];
+
+    protected $useTimestamps = true;
+    protected $dateFormat    = 'datetime';
+    protected $createdField  = 'created_at';
+    protected $updatedField  = 'updated_at';
+
+    /**
+     * Límite de clientes fiscales vigente para este contador: el override
+     * puntual si tiene uno cargado, si no el límite de su plan.
+     */
+    public function limiteClientes(array $contador): int
+    {
+        if (! empty($contador['limite_clientes_override'])) {
+            return (int) $contador['limite_clientes_override'];
+        }
+
+        $plan = model(Plan::class)->find($contador['plan_id']);
+
+        return (int) ($plan['limite_clientes'] ?? 0);
+    }
+}

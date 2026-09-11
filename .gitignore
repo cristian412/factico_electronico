@@ -21,6 +21,7 @@ php_errors.log
 /phpunit
 /phpunit.xml
 /results/
+/build/
 
 # IDE
 .idea/
