@@ -1,17 +1,31 @@
 # OS
 .DS_Store
+._*
+Thumbs.db
 
 # CodeIgniter 4 (root app)
 /vendor/
-/writable/cache/*
-/writable/logs/*
-/writable/session/*
-/writable/uploads/*
-!/writable/cache/index.html
-!/writable/logs/index.html
-!/writable/session/index.html
-!/writable/uploads/index.html
 .env
+/writable/cache/*
+!/writable/cache/index.html
+/writable/logs/*
+!/writable/logs/index.html
+/writable/session/*
+!/writable/session/index.html
+/writable/uploads/*
+!/writable/uploads/index.html
+/writable/debugbar/*
+!/writable/debugbar/index.html
+php_errors.log
+/tests/coverage*
+/phpunit
+/phpunit.xml
+/results/
+
+# IDE
+.idea/
+.vscode/
+*.iml
 
 # Legacy CI3 app: keep source, drop runtime junk
 /legacy/ci3-app/cache/*
@@ -19,5 +33,5 @@
 /legacy/ci3-app/logs/*
 !/legacy/ci3-app/logs/index.html
 
-# Local dev DB data (docker volume mount, if used)
+# Local dev DB data (docker volume mount)
 /docker/mariadb-data/
