@@ -6,6 +6,7 @@
         <h1 style="margin:0;"><?= esc($cliente['razon_social']) ?></h1>
     </div>
     <div style="display:flex;gap:10px;">
+        <a href="<?= site_url('clientes/' . $cliente['id'] . '/configuracion-contable') ?>" class="btn" style="background:var(--surface-sunken);color:var(--ink);">Configuración contable</a>
         <a href="<?= site_url('clientes/' . $cliente['id'] . '/cuentas/nuevo') ?>" class="btn">+ Nueva cuenta</a>
     </div>
 </div>
