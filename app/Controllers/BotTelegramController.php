@@ -2,21 +2,25 @@
 
 namespace App\Controllers;
 
-use App\Libraries\Ocr\ExtractorFacturaInterface;
-use App\Libraries\Ocr\OpenAiExtractor;
+use App\Libraries\Bot\ResumenComprobante;
+use App\Libraries\Contabilidad\AsientoGenerador;
 use App\Libraries\Set\ValidadorTimbrado;
 use App\Libraries\Telegram\TelegramApi;
 use App\Libraries\TenantContext;
 use App\Models\BotSesion;
+use App\Models\BotTrabajo;
 use App\Models\BotVinculacion;
 use App\Models\Cliente;
 use App\Models\Comprobante;
 use App\Models\Contador;
-use App\Models\TipoComprobante;
+use CodeIgniter\Exceptions\PageNotFoundException;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * Webhook del bot de captura (Fase 4 / M09-M11). Reemplaza a
- * legacy/ci3-app/controllers/Bot_telegram.php con tres cambios de fondo:
+ * legacy/ci3-app/controllers/Bot_telegram.php con cuatro cambios de fondo:
  *
  *  1. Multi-tenant: un chat de Telegram se vincula a un contador via
  *     /start CODIGO (bot_vinculaciones), en vez de asumir un solo RUC
@@ -28,39 +32,25 @@ use App\Models\TipoComprobante;
  *  3. La extracción por IA vive detrás de ExtractorFacturaInterface —
  *     hoy OpenAiExtractor (GPT-4o), reemplazable sin tocar este
  *     controller.
+ *  4. (M11) Recibir una foto solo la ENCOLA (bot_trabajos) y responde
+ *     al toque — el trabajo lento (descarga + GPT-4o + SET) lo hace
+ *     App\Libraries\Bot\ProcesadorFoto desde un worker aparte
+ *     (spark bot:procesar-cola, pensado para cron), no este request.
+ *     El propio bot legacy resolvía esto a medias con
+ *     fastcgi_finish_request(), atado a PHP-FPM y al mismo proceso.
  *
  * Ruta pública, sin filtro 'auth' ni CSRF (Telegram no manda token).
  */
 class BotTelegramController extends BaseController
 {
     private TelegramApi $telegram;
-    private ExtractorFacturaInterface $extractor;
     private ValidadorTimbrado $validadorSet;
 
-    /** Campos del borrador editables por texto libre en el chat. */
-    private array $camposEditables = [
-        'identificador', 'razon_social', 'fecha_emision', 'timbrado',
-        'numero_comprobante', 'gravado_10', 'gravado_5', 'exento',
-        'condicion_venta', 'medio_generacion',
-    ];
-
-    /** Código SET de medio_generacion (distinto del ENUM de nuestro Comprobante). */
-    private array $medioGeneracionSet = [
-        'autoimpresor' => 1,
-        'preimpreso'   => 3,
-        'virtual'      => 6,
-        'electronico'  => 7,
-    ];
-
-    public function initController(
-        \CodeIgniter\HTTP\RequestInterface $request,
-        \CodeIgniter\HTTP\ResponseInterface $response,
-        \Psr\Log\LoggerInterface $logger
-    ) {
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
         parent::initController($request, $response, $logger);
 
         $this->telegram     = new TelegramApi();
-        $this->extractor    = new OpenAiExtractor();
         $this->validadorSet = new ValidadorTimbrado();
     }
 
@@ -143,7 +133,7 @@ class BotTelegramController extends BaseController
         TenantContext::set($contadorId);
 
         if (isset($message['photo'])) {
-            $this->procesarFoto($chatId, end($message['photo'])['file_id']);
+            $this->encolarFoto($chatId, end($message['photo'])['file_id']);
 
             return;
         }
@@ -263,7 +253,11 @@ class BotTelegramController extends BaseController
         model(BotSesion::class)->where('chat_id', $chatId)->set(['libro' => $libro])->update();
     }
 
-    private function procesarFoto(string $chatId, string $fileId): void
+    /**
+     * M11: no procesa la foto acá — la encola y responde al toque.
+     * El trabajo pesado (descarga + IA + SET) lo hace el worker.
+     */
+    private function encolarFoto(string $chatId, string $fileId): void
     {
         $sesion = model(BotSesion::class)->paraChat($chatId);
 
@@ -279,135 +273,9 @@ class BotTelegramController extends BaseController
             return;
         }
 
-        $this->telegram->enviarMensaje($chatId, '📥 Descargando imagen...');
+        model(BotTrabajo::class)->encolar($chatId, 'procesar_foto', ['file_id' => $fileId]);
 
-        $filePath = $this->telegram->rutaDeArchivo($fileId);
-
-        if (! $filePath) {
-            $this->telegram->enviarMensaje($chatId, '❌ Error obteniendo la imagen de Telegram.');
-
-            return;
-        }
-
-        $bytes = $this->telegram->descargarArchivo($filePath);
-
-        if (! $bytes) {
-            $this->telegram->enviarMensaje($chatId, '❌ Error descargando la imagen.');
-
-            return;
-        }
-
-        $carpeta = WRITEPATH . 'uploads/bot_telegram/tmp';
-        if (! is_dir($carpeta)) {
-            mkdir($carpeta, 0755, true);
-        }
-        $rutaLocal = $carpeta . '/' . $chatId . '_' . time() . '.jpg';
-        file_put_contents($rutaLocal, $bytes);
-
-        $this->telegram->enviarMensaje($chatId, '🤖 Analizando con IA...');
-
-        $clientesConocidos = array_map(
-            static fn (array $c) => ['ruc' => $c['ruc'] . '-' . $c['dv'], 'razon_social' => $c['razon_social']],
-            model(Cliente::class)->findAll()
-        );
-
-        $datosIA = $this->extractor->extraer($rutaLocal, ['clientes_conocidos' => $clientesConocidos]);
-        @unlink($rutaLocal);
-
-        if (empty($datosIA) || isset($datosIA['error'])) {
-            $this->telegram->enviarMensaje($chatId, '❌ No pude leer la factura. Probá con otra foto (más luz, sin recortes).');
-
-            return;
-        }
-
-        $borrador = $this->armarBorrador($datosIA, $sesion);
-
-        $resultadoSet = $this->validadorSet->validar($this->paraSet($borrador));
-        $this->enviarResultadoSet($chatId, $resultadoSet);
-
-        model(BotSesion::class)->guardarBorrador($chatId, $borrador);
-        $this->mostrarResumen($chatId, $borrador);
-    }
-
-    /** Arma el array con la misma forma que espera Comprobante::insert(). */
-    private function armarBorrador(array $datosIA, array $sesion): array
-    {
-        $esVenta = in_array($sesion['libro'], ['ventas', 'ingresos'], true);
-
-        // en compras/egresos la contraparte es el proveedor (identificador/razon_social de la IA);
-        // en ventas/ingresos es el comprador (cliente_ruc/cliente_razon_social de la IA)
-        $identificador = $esVenta ? ($datosIA['cliente_ruc'] ?? '') : ($datosIA['identificador'] ?? '');
-        $razonSocial   = $esVenta ? ($datosIA['cliente_razon_social'] ?? '') : ($datosIA['razon_social'] ?? '');
-
-        return [
-            'cliente_id'          => $sesion['cliente_id'],
-            'tipo_comprobante_id' => $this->idTipoComprobanteFactura(),
-            'tipo_registro'       => $sesion['libro'],
-            'identificador_tipo'  => 'ruc',
-            'identificador'       => $identificador,
-            'razon_social'        => $razonSocial,
-            'fecha_emision'       => $this->aFechaMysql($datosIA['fecha_emision'] ?? ''),
-            'timbrado'            => $datosIA['timbrado'] ?? '',
-            'numero_comprobante'  => $datosIA['numero_comprobante'] ?? '',
-            'condicion_venta'     => $datosIA['condicion_venta'] ?? 'contado',
-            'medio_generacion'    => $datosIA['medio_generacion'] ?? 'preimpreso',
-            'gravado_10'          => (int) ($datosIA['gravado_10'] ?? 0),
-            'gravado_5'           => (int) ($datosIA['gravado_5'] ?? 0),
-            'exento'              => (int) ($datosIA['exento'] ?? 0),
-            'afecta_iva'          => 1,
-            'estado'              => 'cargado',
-        ];
-    }
-
-    private function idTipoComprobanteFactura(): int
-    {
-        $tipo = model(TipoComprobante::class)->where('nombre', 'FACTURA')->first();
-
-        return $tipo['id'] ?? 1;
-    }
-
-    private function aFechaMysql(string $ddmmyyyy): string
-    {
-        $partes = explode('/', $ddmmyyyy);
-
-        if (count($partes) !== 3) {
-            return date('Y-m-d');
-        }
-
-        return sprintf('%04d-%02d-%02d', (int) $partes[2], (int) $partes[1], (int) $partes[0]);
-    }
-
-    private function paraSet(array $borrador): array
-    {
-        return $borrador + ['medio_generacion_codigo' => $this->medioGeneracionSet[$borrador['medio_generacion']] ?? ''];
-    }
-
-    private function enviarResultadoSet(string $chatId, array $resultado): void
-    {
-        $estado  = $resultado['estado'] ?? 'ERROR';
-        $mensaje = $resultado['mensaje'] ?? 'Sin mensaje';
-        $icono   = $estado === 'VALIDO' ? '🟢' : ($estado === 'INVALIDO' ? '🔴' : '🟡');
-
-        $this->telegram->enviarMensaje($chatId, "{$icono} Resultado SET: {$estado} — {$mensaje}");
-    }
-
-    private function mostrarResumen(string $chatId, array $borrador): void
-    {
-        $texto = "🧾 *Factura detectada*\n\n";
-
-        foreach ($borrador as $campo => $valor) {
-            if ($campo === 'cliente_id' || $campo === 'tipo_comprobante_id') {
-                continue;
-            }
-            $texto .= "*{$campo}:* " . ($valor !== '' && $valor !== null ? $valor : 'null') . "\n";
-        }
-
-        $teclado = ['inline_keyboard' => [
-            [['text' => '✏️ Editar', 'callback_data' => 'editar']],
-            [['text' => '✅ Confirmar', 'callback_data' => 'confirmar'], ['text' => '❌ Cancelar', 'callback_data' => 'cancelar']],
-        ]];
-
-        $this->telegram->enviarMensaje($chatId, $texto, $teclado);
+        $this->telegram->enviarMensaje($chatId, '📥 Foto recibida, la estamos procesando — te aviso apenas esté.');
     }
 
     // ------------------------------------------------------------------
@@ -454,12 +322,8 @@ class BotTelegramController extends BaseController
         }
 
         if ($data === 'editar') {
-            $plantilla = '';
-            foreach ($this->camposEditables as $campo) {
-                $plantilla .= "{$campo}: " . ($borrador[$campo] ?? '') . "\n";
-            }
             model(BotSesion::class)->where('chat_id', $chatId)->set(['editando' => 1])->update();
-            $this->telegram->enviarMensaje($chatId, "✏️ Editá las líneas que necesites y reenviá todo el bloque:\n\n" . trim($plantilla));
+            $this->telegram->enviarMensaje($chatId, "✏️ Editá las líneas que necesites y reenviá todo el bloque:\n\n" . ResumenComprobante::plantillaEdicion($borrador));
 
             return;
         }
@@ -467,7 +331,7 @@ class BotTelegramController extends BaseController
 
     private function confirmar(string $chatId, array $borrador): void
     {
-        $resultadoSet = $this->validadorSet->validar($this->paraSet($borrador));
+        $resultadoSet = $this->validadorSet->validar(ResumenComprobante::paraSet($borrador));
 
         if (($resultadoSet['estado'] ?? '') !== 'VALIDO') {
             $this->telegram->enviarMensaje($chatId, '🔴 No se puede guardar: el timbrado no es válido en SET.');
@@ -478,8 +342,8 @@ class BotTelegramController extends BaseController
         $comprobanteId = model(Comprobante::class)->insert($borrador, true);
         model(BotSesion::class)->limpiarBorrador($chatId);
 
-        $comprobante = model(Comprobante::class)->find($comprobanteId);
-        $resultadoAsiento = (new \App\Libraries\Contabilidad\AsientoGenerador())->generarDesdeComprobante($comprobante);
+        $comprobante      = model(Comprobante::class)->find($comprobanteId);
+        $resultadoAsiento = (new AsientoGenerador())->generarDesdeComprobante($comprobante);
 
         $mensaje = $resultadoAsiento['ok']
             ? '✅ Comprobante guardado y asiento generado.'
@@ -508,7 +372,7 @@ class BotTelegramController extends BaseController
             $campo           = trim($campo);
             $valor           = trim($valor);
 
-            if (! in_array($campo, $this->camposEditables, true)) {
+            if (! in_array($campo, ResumenComprobante::CAMPOS_EDITABLES, true)) {
                 continue;
             }
 
@@ -522,8 +386,8 @@ class BotTelegramController extends BaseController
         model(BotSesion::class)->guardarBorrador($chatId, $borrador);
         model(BotSesion::class)->where('chat_id', $chatId)->set(['editando' => 0])->update();
 
-        $resultadoSet = $this->validadorSet->validar($this->paraSet($borrador));
-        $this->enviarResultadoSet($chatId, $resultadoSet);
-        $this->mostrarResumen($chatId, $borrador);
+        $resultadoSet = $this->validadorSet->validar(ResumenComprobante::paraSet($borrador));
+        $this->telegram->enviarMensaje($chatId, ResumenComprobante::mensajeResultadoSet($resultadoSet));
+        $this->telegram->enviarMensaje($chatId, ResumenComprobante::mensajeResumen($borrador), ResumenComprobante::tecladoResumen());
     }
 }
