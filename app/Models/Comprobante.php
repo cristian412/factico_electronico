@@ -37,6 +37,7 @@ class Comprobante extends TenantModel
         'no_imputa',
         'estado',
         'foto',
+        'asiento_id',
     ];
 
     protected $useTimestamps = true;

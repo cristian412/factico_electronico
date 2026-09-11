@@ -2,10 +2,7 @@
 
 <p class="auth-eyebrow">Configuración contable</p>
 <h1 style="margin-top:0;"><?= esc($cliente['razon_social']) ?></h1>
-<p style="margin-top:-8px;">
-    <a href="<?= site_url('clientes/' . $cliente['id'] . '/cuentas') ?>">Plan de cuentas</a> ·
-    <a href="<?= site_url('clientes') ?>">← Volver a Clientes</a>
-</p>
+<?= $this->include('libros_contables/_nav') ?>
 
 <?php if (empty($opcionesCuenta)) : ?>
     <div class="callout warn card" style="margin-top:16px;border-left:4px solid var(--brick);">

@@ -475,10 +475,17 @@ class BotTelegramController extends BaseController
             return;
         }
 
-        model(Comprobante::class)->insert($borrador);
+        $comprobanteId = model(Comprobante::class)->insert($borrador, true);
         model(BotSesion::class)->limpiarBorrador($chatId);
 
-        $this->telegram->enviarMensaje($chatId, '✅ Comprobante guardado correctamente.');
+        $comprobante = model(Comprobante::class)->find($comprobanteId);
+        $resultadoAsiento = (new \App\Libraries\Contabilidad\AsientoGenerador())->generarDesdeComprobante($comprobante);
+
+        $mensaje = $resultadoAsiento['ok']
+            ? '✅ Comprobante guardado y asiento generado.'
+            : "✅ Comprobante guardado.\n⚠️ Sin asiento contable: {$resultadoAsiento['motivo']}";
+
+        $this->telegram->enviarMensaje($chatId, $mensaje);
     }
 
     private function aplicarEdicionLibre(string $chatId, string $texto): void

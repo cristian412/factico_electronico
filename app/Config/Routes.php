@@ -56,6 +56,13 @@ $routes->group('clientes/(:num)/configuracion-contable', ['filter' => 'auth'], s
     $routes->post('imputaciones/(:num)/eliminar', 'ConfiguracionContableController::eliminarImputacion/$1/$2');
 });
 
+$routes->group('clientes/(:num)', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('libro-diario', 'LibrosContablesController::diario/$1');
+    $routes->get('libro-mayor', 'LibrosContablesController::mayor/$1');
+    $routes->get('balance', 'LibrosContablesController::balance/$1');
+    $routes->get('resultados', 'LibrosContablesController::resultados/$1');
+});
+
 $routes->group('cobros', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'CobrosController::index');
     $routes->get('nuevo', 'CobrosController::nuevo');

@@ -176,4 +176,49 @@ class ComprobantesController extends CrudController
             'filas'    => $comprobantes,
         ]);
     }
+
+    public function crear()
+    {
+        if (! $this->validate($this->reglas()) || ! $this->validarPertenencias()) {
+            return redirect()->to(site_url($this->ruta . '/nuevo'))->withInput()->with('errors', $this->validator->getErrors());
+        }
+
+        $id = model(Comprobante::class)->insert($this->datosDelFormulario(false), true);
+
+        return redirect()->to(site_url($this->ruta))->with('success', $this->generarAsientoYMensaje((int) $id));
+    }
+
+    public function actualizar($id)
+    {
+        $fila = $this->modelo()->find($id);
+
+        if (! $fila) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        if (! $this->validate($this->reglas()) || ! $this->validarPertenencias()) {
+            return redirect()->to(site_url($this->ruta . '/' . $id . '/editar'))->withInput()->with('errors', $this->validator->getErrors());
+        }
+
+        model(Comprobante::class)->update($id, $this->datosDelFormulario(true));
+
+        // ya tenía asiento (de cuando se creó) — no se regenera al editar,
+        // eso es un ajuste contable aparte que todavía no existe.
+        $mensaje = $fila['asiento_id']
+            ? 'Comprobante actualizado.'
+            : $this->generarAsientoYMensaje((int) $id, 'Comprobante actualizado');
+
+        return redirect()->to(site_url($this->ruta))->with('success', $mensaje);
+    }
+
+    /** Intenta generar el asiento y devuelve el mensaje flash a mostrar, con o sin éxito. */
+    private function generarAsientoYMensaje(int $comprobanteId, string $prefijo = 'Comprobante guardado'): string
+    {
+        $comprobante = model(Comprobante::class)->find($comprobanteId);
+        $resultado   = (new \App\Libraries\Contabilidad\AsientoGenerador())->generarDesdeComprobante($comprobante);
+
+        return $resultado['ok']
+            ? $prefijo . '. Asiento contable generado.'
+            : $prefijo . '. Sin asiento contable: ' . $resultado['motivo'];
+    }
 }
