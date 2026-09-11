@@ -25,6 +25,7 @@ class Contador extends TenantModel
         'plan_id',
         'limite_clientes_override',
         'estado',
+        'codigo_vinculacion',
     ];
 
     protected $useTimestamps = true;
@@ -45,5 +46,14 @@ class Contador extends TenantModel
         $plan = model(Plan::class)->find($contador['plan_id']);
 
         return (int) ($plan['limite_clientes'] ?? 0);
+    }
+
+    /** Código corto para vincular un chat de Telegram (/start CODIGO). */
+    public function generarCodigoVinculacion(int $contadorId): string
+    {
+        $codigo = strtoupper(bin2hex(random_bytes(4))); // ej. "A1B2C3D4"
+        $this->update($contadorId, ['codigo_vinculacion' => $codigo]);
+
+        return $codigo;
     }
 }

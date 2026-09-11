@@ -38,3 +38,11 @@ $routes->group('documentos', ['filter' => 'auth'], static function ($routes) {
     $routes->post('(:num)/eliminar', 'DocumentosController::eliminar/$1');
     $routes->get('(:num)/archivo', 'DocumentosController::archivo/$1');
 });
+
+// Bot de Telegram: pública, la llama Telegram directo (sin sesión, sin CSRF).
+$routes->post('bot-telegram/webhook', 'BotTelegramController::webhook');
+
+$routes->group('integraciones', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('telegram', 'IntegracionesController::telegram');
+    $routes->post('telegram/generar-codigo', 'IntegracionesController::generarCodigo');
+});
