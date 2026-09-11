@@ -1,0 +1,23 @@
+# OS
+.DS_Store
+
+# CodeIgniter 4 (root app)
+/vendor/
+/writable/cache/*
+/writable/logs/*
+/writable/session/*
+/writable/uploads/*
+!/writable/cache/index.html
+!/writable/logs/index.html
+!/writable/session/index.html
+!/writable/uploads/index.html
+.env
+
+# Legacy CI3 app: keep source, drop runtime junk
+/legacy/ci3-app/cache/*
+!/legacy/ci3-app/cache/index.html
+/legacy/ci3-app/logs/*
+!/legacy/ci3-app/logs/index.html
+
+# Local dev DB data (docker volume mount, if used)
+/docker/mariadb-data/
