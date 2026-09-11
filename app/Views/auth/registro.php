@@ -9,7 +9,7 @@
 <body>
     <div class="auth-page">
         <div class="auth-card" style="max-width:440px;">
-            <p class="auth-eyebrow">Facico Contable</p>
+            <p class="auth-eyebrow">Factico Contable</p>
             <h1>Creá tu estudio</h1>
             <p class="auth-sub">Vos quedás como dueño; después sumás a tu equipo.</p>
 

@@ -14,6 +14,6 @@ class Dashboard extends BaseController
     {
         $contador = model(Contador::class)->find(session()->get('contador_id'));
 
-        return view('dashboard/index', ['contador' => $contador]);
+        return view('dashboard/index', ['contador' => $contador, 'titulo' => 'Inicio']);
     }
 }

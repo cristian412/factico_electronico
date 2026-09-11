@@ -1,4 +1,4 @@
-<?= $this->include('layout/app_header', ['titulo' => $titulo]) ?>
+<?= $this->include('layout/app_header') ?>
 
 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;">
     <h1 style="margin:0;"><?= esc($titulo) ?></h1>

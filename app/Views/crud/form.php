@@ -1,4 +1,4 @@
-<?= $this->include('layout/app_header', ['titulo' => $titulo]) ?>
+<?= $this->include('layout/app_header') ?>
 
 <h1><?= esc($titulo) ?></h1>
 

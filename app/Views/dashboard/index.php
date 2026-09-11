@@ -1,4 +1,4 @@
-<?= $this->include('layout/app_header', ['titulo' => 'Inicio']) ?>
+<?= $this->include('layout/app_header') ?>
 
 <div class="card">
     <p class="auth-eyebrow">Estudio</p>

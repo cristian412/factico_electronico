@@ -9,7 +9,7 @@
 <body>
     <div class="auth-page">
         <div class="auth-card">
-            <p class="auth-eyebrow">Facico Contable</p>
+            <p class="auth-eyebrow">Factico Contable</p>
             <h1>Ingresar</h1>
             <p class="auth-sub">Accedé con tu cuenta de estudio.</p>
 
