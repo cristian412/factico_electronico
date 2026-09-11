@@ -532,18 +532,31 @@ $config['proxy_ips'] = '';
 	defined('URL')      OR define('URL', 'https://factico.com.py/contable/');
 	defined('LAYOUT')   OR define('LAYOUT', 'layout/');
 	defined('APPNAME')  OR define('APPNAME', 'FACTICO');
+	// [REDACTADO 2026-09-11] Esta es la contraseña de la BASE DE DATOS DE
+	// PRODUCCIÓN (factico.com.py) en texto plano. Es la más urgente de
+	// rotar de todo lo que se encontró acá — cambiala desde el panel de
+	// hosting y actualizá el .env real del servidor, no este archivo.
 	defined('DATABASE') OR define('DATABASE', 'factsqdm_factico');
-	defined('USER')     OR define('USER',     'factsqdm_facticouser'); 
-  defined('MBARETE')  OR define('MBARETE', 'REDACTADO-ROTAR-YA');
+	defined('USER')     OR define('USER',     'factsqdm_facticouser');
+	defined('MBARETE')  OR define('MBARETE', 'REDACTADO-ROTAR-YA');
+	// [REDACTADO 2026-09-11] Esta era una clave real en texto plano. Rotala
+	// (no la reutilices) y guardá la nueva fuera del repo si hace falta.
 	defined('SALT') || define('SALT', 'REDACTADO-ROTAR');
 
 
 	// 	File Storage SERVER
+	// [REDACTADO 2026-09-11] Credenciales FTP reales en texto plano. Rotar.
 	defined('FTP__SERVER') OR define('FTPSERVER', 'REDACTADO-ROTAR');
 	defined('FTP__USER') OR define('FTPUSER', 'REDACTADO-ROTAR');
 	defined('FTP__PASS') OR define('FTPPASS', 'REDACTADO-ROTAR');
 	defined('FTP__FOLDER') OR define('FTP_FOLDER', 'oficialtk');
 
+	// [REDACTADO 2026-09-11] Token/API keys reales en texto plano — quedaron
+	// commiteadas en legacy/ci3-app antes de notarlo. El repo nunca se
+	// empujó a ningún remoto, pero rotalas de todos modos:
+	//   - Telegram: @BotFather -> /revoke ese bot -> token nuevo
+	//   - OpenAI:   platform.openai.com/api-keys -> revocar y generar otra
+	//   - SET:      renovar la apiKey del servicio validezDocumentoTimbrado
 	defined('TELEGRAM_TOKEN') OR define('TELEGRAM_TOKEN', 'REDACTADO-ROTAR');
 	defined('OPENAI_KEY') OR define('OPENAI_KEY', 'REDACTADO-ROTAR');
 	defined('APIKEY_SET') OR define('APIKEY_SET', 'REDACTADO-ROTAR');

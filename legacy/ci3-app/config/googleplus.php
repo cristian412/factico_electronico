@@ -18,7 +18,9 @@ http://DOMINIO.com/admin/users/check
 
 $config['googleplus']['application_name'] = 'Oficial de Justicia';
 $config['googleplus']['client_id']        = '858724288829-80hqfrdtcukg2bibmdjd7s9clp1d691a.apps.googleusercontent.com';
-$config['googleplus']['client_secret']    = 'xRkpabXtuw7VzIf8GO2_yHTP';
+// [REDACTADO 2026-09-11] Client secret real de OAuth en texto plano. Rotar
+// desde console.developers.google.com si este proyecto de Google sigue vivo.
+$config['googleplus']['client_secret']    = 'REDACTADO-ROTAR';
 $config['googleplus']['redirect_uri']     = 'http://oficial18.tk/app/users/check';
 $config['googleplus']['api_key']          = '';
 $config['googleplus']['scopes']           = array();

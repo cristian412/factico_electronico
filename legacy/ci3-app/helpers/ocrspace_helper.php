@@ -1,7 +1,7 @@
 <?php
 function ocr_space($url_file){
 	// ocr.space
-	$url_ocr  = 'https://api.ocr.space/parse/imageurl?apikey=481c278b0488957&language=spa&url='.$url_file;
+	$url_ocr  = 'https://api.ocr.space/parse/imageurl?apikey=REDACTADO-ROTAR&language=spa&url='.$url_file;
 	$res   = json_decode(file_get_contents($url_ocr));
 	$ocr = '';
 	if( isset($res->ParsedResults[0]->ParsedText) ){
@@ -23,8 +23,8 @@ function ocrspace($file){
 
         */
 
-        $apikey = '481c278b0488957';
-        $url = 'https://api.ocr.space/parse/imageurl?apikey=481c278b0488957&language=spa&url='.$file;
+        $apikey = 'REDACTADO-ROTAR';
+        $url = 'https://api.ocr.space/parse/imageurl?apikey=REDACTADO-ROTAR&language=spa&url='.$file;
         $var = file_get_contents($url);
         //return $url;
     
