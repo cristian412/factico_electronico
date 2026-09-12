@@ -44,7 +44,7 @@ class ResumenComprobante
         $texto = "🧾 *Factura detectada*\n\n";
 
         foreach ($borrador as $campo => $valor) {
-            if ($campo === 'cliente_id' || $campo === 'tipo_comprobante_id') {
+            if ($campo === 'empresa_id' || $campo === 'tipo_comprobante_id') {
                 continue;
             }
             $texto .= "*{$campo}:* " . ($valor !== '' && $valor !== null ? $valor : 'null') . "\n";

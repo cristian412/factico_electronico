@@ -10,7 +10,7 @@
 </div>
 
 <p style="margin-top:24px;">
-    <a href="<?= site_url('clientes') ?>" class="btn">Ver clientes</a>
+    <a href="<?= site_url('empresas') ?>" class="btn">Ver empresas</a>
 </p>
 
 <?= $this->include('layout/app_footer') ?>

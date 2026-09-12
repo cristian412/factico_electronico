@@ -11,12 +11,12 @@ use CodeIgniter\Test\CIUnitTestCase;
  */
 final class OpenAiExtractorTest extends CIUnitTestCase
 {
-    public function testElPromptIncluyeLosClientesConocidosParaAyudarALaCorreccionDeRuc(): void
+    public function testElPromptIncluyeLasEmpresasConocidasParaAyudarALaCorreccionDeRuc(): void
     {
         $extractor = new OpenAiExtractor(null, 'clave-de-prueba');
 
         $prompt = $extractor->armarPrompt([
-            'clientes_conocidos' => [
+            'empresas_conocidas' => [
                 ['ruc' => '1591666-9', 'razon_social' => 'CRISTIAN RAMON AMARILLA CLOSS'],
             ],
         ]);
@@ -25,7 +25,7 @@ final class OpenAiExtractorTest extends CIUnitTestCase
         $this->assertStringContainsString('CRISTIAN RAMON AMARILLA CLOSS', $prompt);
     }
 
-    public function testElPromptSinClientesConocidosNoRompe(): void
+    public function testElPromptSinEmpresasConocidasNoRompe(): void
     {
         $extractor = new OpenAiExtractor(null, 'clave-de-prueba');
 

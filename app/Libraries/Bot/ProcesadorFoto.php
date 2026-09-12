@@ -7,7 +7,7 @@ use App\Libraries\Ocr\OpenAiExtractor;
 use App\Libraries\Set\ValidadorTimbrado;
 use App\Libraries\Telegram\TelegramApi;
 use App\Models\BotSesion;
-use App\Models\Cliente;
+use App\Models\Empresa;
 use App\Models\TipoComprobante;
 
 /**
@@ -42,7 +42,7 @@ class ProcesadorFoto
     {
         $sesion = model(BotSesion::class)->paraChat($chatId);
 
-        if (empty($sesion['cliente_id']) || empty($sesion['libro'])) {
+        if (empty($sesion['empresa_id']) || empty($sesion['libro'])) {
             // no debería pasar: el webhook ya valida esto antes de encolar,
             // pero si la sesión cambió entre medio, no reventamos el worker.
             $this->telegram->enviarMensaje($chatId, '⚠️ La sesión cambió antes de procesar la foto — mandala de nuevo.');
@@ -75,12 +75,12 @@ class ProcesadorFoto
 
         $this->telegram->enviarMensaje($chatId, '🤖 Analizando con IA...');
 
-        $clientesConocidos = array_map(
+        $empresasConocidas = array_map(
             static fn (array $c) => ['ruc' => $c['ruc'] . '-' . $c['dv'], 'razon_social' => $c['razon_social']],
-            model(Cliente::class)->findAll()
+            model(Empresa::class)->findAll()
         );
 
-        $datosIA = $this->extractor->extraer($rutaLocal, ['clientes_conocidos' => $clientesConocidos]);
+        $datosIA = $this->extractor->extraer($rutaLocal, ['empresas_conocidas' => $empresasConocidas]);
         @unlink($rutaLocal);
 
         if (empty($datosIA) || isset($datosIA['error'])) {
@@ -109,7 +109,7 @@ class ProcesadorFoto
         $razonSocial   = $esVenta ? ($datosIA['cliente_razon_social'] ?? '') : ($datosIA['razon_social'] ?? '');
 
         return [
-            'cliente_id'          => $sesion['cliente_id'],
+            'empresa_id'          => $sesion['empresa_id'],
             'tipo_comprobante_id' => $this->idTipoComprobanteFactura(),
             'tipo_registro'       => $sesion['libro'],
             'identificador_tipo'  => 'ruc',

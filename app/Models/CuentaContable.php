@@ -14,7 +14,7 @@ class CuentaContable extends TenantModel
     protected $deletedField     = 'deleted_at';
     protected $allowedFields    = [
         'contador_id',
-        'cliente_id',
+        'empresa_id',
         'codigo',
         'nombre',
         'nivel',
@@ -43,15 +43,15 @@ class CuentaContable extends TenantModel
         return $row;
     }
 
-    public function paraCliente(int $clienteId): array
+    public function paraEmpresa(int $empresaId): array
     {
-        return $this->where('cliente_id', $clienteId)->orderBy('codigo')->findAll();
+        return $this->where('empresa_id', $empresaId)->orderBy('codigo')->findAll();
     }
 
     /** @return array<int, string> id => "código — nombre", solo las asignables (imputables) */
-    public function paraSelect(int $clienteId): array
+    public function paraSelect(int $empresaId): array
     {
-        $filas    = $this->where('cliente_id', $clienteId)->where('asignable', 1)->orderBy('codigo')->findAll();
+        $filas    = $this->where('empresa_id', $empresaId)->where('asignable', 1)->orderBy('codigo')->findAll();
         $opciones = [];
 
         foreach ($filas as $fila) {
@@ -61,15 +61,15 @@ class CuentaContable extends TenantModel
         return $opciones;
     }
 
-    public function tieneCuentas(int $clienteId): bool
+    public function tieneCuentas(int $empresaId): bool
     {
-        return $this->where('cliente_id', $clienteId)->countAllResults() > 0;
+        return $this->where('empresa_id', $empresaId)->countAllResults() > 0;
     }
 
-    /** Carga la plantilla base — no hace nada si el cliente ya tiene cuentas cargadas. */
-    public function cargarPlantilla(int $clienteId): int
+    /** Carga la plantilla base — no hace nada si la empresa ya tiene cuentas cargadas. */
+    public function cargarPlantilla(int $empresaId): int
     {
-        if ($this->tieneCuentas($clienteId)) {
+        if ($this->tieneCuentas($empresaId)) {
             return 0;
         }
 
@@ -80,7 +80,7 @@ class CuentaContable extends TenantModel
             $filas[] = [
                 // explícito acá: insertBatch() no dispara beforeInsert por fila
                 'contador_id' => TenantContext::get(),
-                'cliente_id'  => $clienteId,
+                'empresa_id'  => $empresaId,
                 'codigo'     => $cuenta['codigo'],
                 'nombre'     => $cuenta['nombre'],
                 'nivel'      => strlen($cuenta['codigo']),

@@ -2,12 +2,12 @@
 
 namespace App\Controllers;
 
-use App\Models\Cliente;
 use App\Models\CuentaContable;
+use App\Models\Empresa;
 use CodeIgniter\Exceptions\PageNotFoundException;
 
 /**
- * Plan de cuentas — anidado bajo un cliente (/clientes/{id}/cuentas),
+ * Plan de cuentas — anidado bajo una empresa (/empresas/{id}/cuentas),
  * no un CRUD plano, así que no extiende CrudController. Reusa
  * scaffold_campos()/scaffold_form() igual que el resto.
  */
@@ -54,67 +54,67 @@ class CuentaContableController extends BaseController
         ],
     ];
 
-    public function index($clienteId)
+    public function index($empresaId)
     {
-        $cliente = $this->clienteOFalla($clienteId);
-        $cuentas = model(CuentaContable::class)->paraCliente((int) $clienteId);
+        $empresa = $this->empresaOFalla($empresaId);
+        $cuentas = model(CuentaContable::class)->paraEmpresa((int) $empresaId);
 
         return view('cuentas_contables/index', [
             'titulo'  => 'Plan de cuentas',
-            'cliente' => $cliente,
+            'empresa' => $empresa,
             'cuentas' => $cuentas,
         ]);
     }
 
-    public function cargarPlantilla($clienteId)
+    public function cargarPlantilla($empresaId)
     {
-        $this->clienteOFalla($clienteId);
-        $cantidad = model(CuentaContable::class)->cargarPlantilla((int) $clienteId);
+        $this->empresaOFalla($empresaId);
+        $cantidad = model(CuentaContable::class)->cargarPlantilla((int) $empresaId);
 
         $mensaje = $cantidad > 0
             ? "Se cargaron {$cantidad} cuentas base. Ajustalas a gusto."
-            : 'Este cliente ya tenía cuentas cargadas — no se tocó nada.';
+            : 'Esta empresa ya tenía cuentas cargadas — no se tocó nada.';
 
-        return redirect()->to(site_url("clientes/{$clienteId}/cuentas"))->with('success', $mensaje);
+        return redirect()->to(site_url("empresas/{$empresaId}/cuentas"))->with('success', $mensaje);
     }
 
-    public function nuevo($clienteId)
+    public function nuevo($empresaId)
     {
-        $cliente = $this->clienteOFalla($clienteId);
+        $empresa = $this->empresaOFalla($empresaId);
 
         return view('cuentas_contables/form', [
             'titulo'  => 'Nueva cuenta',
-            'cliente' => $cliente,
+            'empresa' => $empresa,
             'campos'  => $this->campos,
             'valores' => [],
-            'accion'  => site_url("clientes/{$clienteId}/cuentas"),
+            'accion'  => site_url("empresas/{$empresaId}/cuentas"),
         ]);
     }
 
-    public function crear($clienteId)
+    public function crear($empresaId)
     {
-        $this->clienteOFalla($clienteId);
+        $this->empresaOFalla($empresaId);
 
         if (! $this->validate($this->reglas())) {
-            return redirect()->to(site_url("clientes/{$clienteId}/cuentas/nuevo"))->withInput()->with('errors', $this->validator->getErrors());
+            return redirect()->to(site_url("empresas/{$empresaId}/cuentas/nuevo"))->withInput()->with('errors', $this->validator->getErrors());
         }
 
         $datos               = $this->datosDelFormulario();
-        $datos['cliente_id'] = $clienteId;
+        $datos['empresa_id'] = $empresaId;
 
-        if (model(CuentaContable::class)->where('cliente_id', $clienteId)->where('codigo', $datos['codigo'])->first()) {
-            return redirect()->to(site_url("clientes/{$clienteId}/cuentas/nuevo"))->withInput()->with('error', 'Ya existe una cuenta con ese código para este cliente.');
+        if (model(CuentaContable::class)->where('empresa_id', $empresaId)->where('codigo', $datos['codigo'])->first()) {
+            return redirect()->to(site_url("empresas/{$empresaId}/cuentas/nuevo"))->withInput()->with('error', 'Ya existe una cuenta con ese código para esta empresa.');
         }
 
         model(CuentaContable::class)->insert($datos);
 
-        return redirect()->to(site_url("clientes/{$clienteId}/cuentas"))->with('success', 'Cuenta creada.');
+        return redirect()->to(site_url("empresas/{$empresaId}/cuentas"))->with('success', 'Cuenta creada.');
     }
 
-    public function editar($clienteId, $id)
+    public function editar($empresaId, $id)
     {
-        $cliente = $this->clienteOFalla($clienteId);
-        $cuenta  = model(CuentaContable::class)->where('cliente_id', $clienteId)->find($id);
+        $empresa = $this->empresaOFalla($empresaId);
+        $cuenta  = model(CuentaContable::class)->where('empresa_id', $empresaId)->find($id);
 
         if (! $cuenta) {
             throw PageNotFoundException::forPageNotFound();
@@ -122,55 +122,55 @@ class CuentaContableController extends BaseController
 
         return view('cuentas_contables/form', [
             'titulo'  => 'Editar cuenta',
-            'cliente' => $cliente,
+            'empresa' => $empresa,
             'campos'  => $this->campos,
             'valores' => $cuenta,
-            'accion'  => site_url("clientes/{$clienteId}/cuentas/{$id}"),
+            'accion'  => site_url("empresas/{$empresaId}/cuentas/{$id}"),
         ]);
     }
 
-    public function actualizar($clienteId, $id)
+    public function actualizar($empresaId, $id)
     {
-        $this->clienteOFalla($clienteId);
-        $cuenta = model(CuentaContable::class)->where('cliente_id', $clienteId)->find($id);
+        $this->empresaOFalla($empresaId);
+        $cuenta = model(CuentaContable::class)->where('empresa_id', $empresaId)->find($id);
 
         if (! $cuenta) {
             throw PageNotFoundException::forPageNotFound();
         }
 
         if (! $this->validate($this->reglas())) {
-            return redirect()->to(site_url("clientes/{$clienteId}/cuentas/{$id}/editar"))->withInput()->with('errors', $this->validator->getErrors());
+            return redirect()->to(site_url("empresas/{$empresaId}/cuentas/{$id}/editar"))->withInput()->with('errors', $this->validator->getErrors());
         }
 
         $datos = $this->datosDelFormulario();
 
-        $existente = model(CuentaContable::class)->where('cliente_id', $clienteId)->where('codigo', $datos['codigo'])->where('id !=', $id)->first();
+        $existente = model(CuentaContable::class)->where('empresa_id', $empresaId)->where('codigo', $datos['codigo'])->where('id !=', $id)->first();
         if ($existente) {
-            return redirect()->to(site_url("clientes/{$clienteId}/cuentas/{$id}/editar"))->withInput()->with('error', 'Ya existe otra cuenta con ese código para este cliente.');
+            return redirect()->to(site_url("empresas/{$empresaId}/cuentas/{$id}/editar"))->withInput()->with('error', 'Ya existe otra cuenta con ese código para esta empresa.');
         }
 
         model(CuentaContable::class)->update($id, $datos);
 
-        return redirect()->to(site_url("clientes/{$clienteId}/cuentas"))->with('success', 'Cuenta actualizada.');
+        return redirect()->to(site_url("empresas/{$empresaId}/cuentas"))->with('success', 'Cuenta actualizada.');
     }
 
-    public function eliminar($clienteId, $id)
+    public function eliminar($empresaId, $id)
     {
-        $this->clienteOFalla($clienteId);
-        model(CuentaContable::class)->where('cliente_id', $clienteId)->delete($id);
+        $this->empresaOFalla($empresaId);
+        model(CuentaContable::class)->where('empresa_id', $empresaId)->delete($id);
 
-        return redirect()->to(site_url("clientes/{$clienteId}/cuentas"))->with('success', 'Cuenta eliminada.');
+        return redirect()->to(site_url("empresas/{$empresaId}/cuentas"))->with('success', 'Cuenta eliminada.');
     }
 
-    private function clienteOFalla($clienteId): array
+    private function empresaOFalla($empresaId): array
     {
-        $cliente = model(Cliente::class)->find($clienteId);
+        $empresa = model(Empresa::class)->find($empresaId);
 
-        if (! $cliente) {
+        if (! $empresa) {
             throw PageNotFoundException::forPageNotFound();
         }
 
-        return $cliente;
+        return $empresa;
     }
 
     private function datosDelFormulario(): array

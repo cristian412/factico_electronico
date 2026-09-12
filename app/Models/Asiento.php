@@ -12,7 +12,7 @@ class Asiento extends TenantModel
     protected $deletedField     = 'deleted_at';
     protected $allowedFields    = [
         'contador_id',
-        'cliente_id',
+        'empresa_id',
         'numero',
         'fecha',
         'concepto',
@@ -27,14 +27,14 @@ class Asiento extends TenantModel
 
     protected $beforeInsert = ['setTenantOnInsert'];
 
-    public function paraCliente(int $clienteId): array
+    public function paraEmpresa(int $empresaId): array
     {
-        return $this->where('cliente_id', $clienteId)->orderBy('numero', 'DESC')->findAll();
+        return $this->where('empresa_id', $empresaId)->orderBy('numero', 'DESC')->findAll();
     }
 
-    public function siguienteNumero(int $clienteId): int
+    public function siguienteNumero(int $empresaId): int
     {
-        $ultimo = $this->where('cliente_id', $clienteId)->orderBy('numero', 'DESC')->first();
+        $ultimo = $this->where('empresa_id', $empresaId)->orderBy('numero', 'DESC')->first();
 
         return $ultimo ? ((int) $ultimo['numero'] + 1) : 1;
     }

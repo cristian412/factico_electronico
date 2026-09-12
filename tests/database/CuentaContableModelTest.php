@@ -3,7 +3,7 @@
 namespace Tests\Database;
 
 use App\Libraries\TenantContext;
-use App\Models\Cliente;
+use App\Models\Empresa;
 use App\Models\Contador;
 use App\Models\CuentaContable;
 use App\Models\Plan;
@@ -23,7 +23,7 @@ final class CuentaContableModelTest extends CIUnitTestCase
         TenantContext::clear();
     }
 
-    private function crearContadorYCliente(string $email): array
+    private function crearContadorYEmpresa(string $email): array
     {
         $planId     = model(Plan::class)->insert(['slug' => 'test-' . $email, 'nombre' => 'Test', 'limite_clientes' => 10], true);
         $contadores = model(Contador::class);
@@ -35,48 +35,48 @@ final class CuentaContableModelTest extends CIUnitTestCase
         ], true);
 
         TenantContext::set($contadorId);
-        $clienteId = model(Cliente::class)->insert(['contador_id' => $contadorId, 'razon_social' => 'Cliente de ' . $email], true);
+        $empresaId = model(Empresa::class)->insert(['contador_id' => $contadorId, 'razon_social' => 'Empresa de ' . $email], true);
         TenantContext::clear();
 
-        return ['contador_id' => $contadorId, 'cliente_id' => $clienteId];
+        return ['contador_id' => $contadorId, 'empresa_id' => $empresaId];
     }
 
     public function testElNivelSeCalculaSoloDelLargoDelCodigo(): void
     {
-        $ids = $this->crearContadorYCliente('a@test.local');
+        $ids = $this->crearContadorYEmpresa('a@test.local');
         TenantContext::set($ids['contador_id']);
 
         $cuentas = model(CuentaContable::class);
-        $id      = $cuentas->insert(['cliente_id' => $ids['cliente_id'], 'codigo' => '11111', 'nombre' => 'Caja', 'naturaleza' => 'deudora'], true);
+        $id      = $cuentas->insert(['empresa_id' => $ids['empresa_id'], 'codigo' => '11111', 'nombre' => 'Caja', 'naturaleza' => 'deudora'], true);
 
         $this->assertSame(5, (int) $cuentas->find($id)['nivel']);
     }
 
     public function testCargarPlantillaNoDuplicaSiYaHayCuentas(): void
     {
-        $ids = $this->crearContadorYCliente('a@test.local');
+        $ids = $this->crearContadorYEmpresa('a@test.local');
         TenantContext::set($ids['contador_id']);
 
         $cuentas   = model(CuentaContable::class);
-        $primera   = $cuentas->cargarPlantilla($ids['cliente_id']);
-        $segunda   = $cuentas->cargarPlantilla($ids['cliente_id']);
+        $primera   = $cuentas->cargarPlantilla($ids['empresa_id']);
+        $segunda   = $cuentas->cargarPlantilla($ids['empresa_id']);
 
         $this->assertGreaterThan(0, $primera);
         $this->assertSame(0, $segunda);
-        $this->assertCount($primera, $cuentas->paraCliente($ids['cliente_id']));
+        $this->assertCount($primera, $cuentas->paraEmpresa($ids['empresa_id']));
     }
 
     public function testUnTenantNoVeElPlanDeCuentasDeOtroTenant(): void
     {
-        $uno  = $this->crearContadorYCliente('uno@test.local');
-        $otro = $this->crearContadorYCliente('otro@test.local');
+        $uno  = $this->crearContadorYEmpresa('uno@test.local');
+        $otro = $this->crearContadorYEmpresa('otro@test.local');
 
         TenantContext::set($uno['contador_id']);
-        model(CuentaContable::class)->insert(['cliente_id' => $uno['cliente_id'], 'codigo' => '1', 'nombre' => 'ACTIVO', 'naturaleza' => 'deudora']);
+        model(CuentaContable::class)->insert(['empresa_id' => $uno['empresa_id'], 'codigo' => '1', 'nombre' => 'ACTIVO', 'naturaleza' => 'deudora']);
 
         TenantContext::set($otro['contador_id']);
         $cuentas = model(CuentaContable::class);
-        $this->assertCount(0, $cuentas->paraCliente($uno['cliente_id']));
-        $this->assertCount(0, $cuentas->where('cliente_id', $uno['cliente_id'])->findAll());
+        $this->assertCount(0, $cuentas->paraEmpresa($uno['empresa_id']));
+        $this->assertCount(0, $cuentas->where('empresa_id', $uno['empresa_id'])->findAll());
     }
 }

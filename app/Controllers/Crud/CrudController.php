@@ -16,11 +16,11 @@ use CodeIgniter\Exceptions\PageNotFoundException;
  *
  * Un controller hijo típico:
  *
- *   class ClientesController extends CrudController
+ *   class EmpresasController extends CrudController
  *   {
- *       protected string $modelClass = Cliente::class;
- *       protected string $ruta       = 'clientes';
- *       protected string $titulo     = 'Clientes';
+ *       protected string $modelClass = Empresa::class;
+ *       protected string $ruta       = 'empresas';
+ *       protected string $titulo     = 'Empresas';
  *       protected array $campos = [
  *           'razon_social' => ['label' => 'Razón social', 'tipo' => 'text', 'requerido' => true, 'reglas' => 'required|max_length[150]'],
  *           'estado'       => ['label' => 'Estado', 'tipo' => 'select', 'opciones' => ['activo' => 'Activo', 'inactivo' => 'Inactivo']],
@@ -169,7 +169,7 @@ abstract class CrudController extends BaseController
 
     /**
      * Resuelve las 'opciones' de los selects que se declararon como
-     * callable (ej. `fn () => model(Cliente::class)->paraSelect()`) en
+     * callable (ej. `fn () => model(Empresa::class)->paraSelect()`) en
      * vez de un array fijo — así el select refleja datos reales
      * (y ya scopeados por tenant, si el modelo detrás es un TenantModel)
      * en el momento de mostrar el formulario, no un array hardcodeado.
@@ -193,7 +193,7 @@ abstract class CrudController extends BaseController
      * `Modelo::find()`, se rechaza. Es la defensa contra un select
      * manipulado a mano en el navegador — y como los modelos de tenant
      * ya se auto-filtran, esto también evita que alguien cuelgue un
-     * comprobante de un cliente de OTRO estudio sin escribir nada de
+     * comprobante de una empresa de OTRO estudio sin escribir nada de
      * lógica de tenant acá.
      */
     protected function validarPertenencias(): bool

@@ -3,7 +3,7 @@
 namespace Tests\Database;
 
 use App\Libraries\TenantContext;
-use App\Models\Cliente;
+use App\Models\Empresa;
 use App\Models\Contador;
 use App\Models\Documento;
 use App\Models\Plan;
@@ -44,16 +44,16 @@ final class DocumentoModelTest extends CIUnitTestCase
         $tipoId     = model(TipoDocumento::class)->insert(['nombre' => 'Declaración Jurada IVA'], true);
 
         $uno        = $this->crearContador('uno@test.local');
-        $clienteUno = model(Cliente::class)->find(model(Cliente::class)->insert(['contador_id' => $uno['id'], 'razon_social' => 'Cliente de uno'], true));
+        $empresaUno = model(Empresa::class)->find(model(Empresa::class)->insert(['contador_id' => $uno['id'], 'razon_social' => 'Empresa de uno'], true));
         $idUno      = $documentos->insert([
-            'contador_id' => $uno['id'], 'cliente_id' => $clienteUno['id'], 'tipo_documento_id' => $tipoId,
+            'contador_id' => $uno['id'], 'empresa_id' => $empresaUno['id'], 'tipo_documento_id' => $tipoId,
             'periodo' => '2026-01', 'archivo' => '1.pdf',
         ], true);
 
         $otro        = $this->crearContador('otro@test.local');
-        $clienteOtro = model(Cliente::class)->find(model(Cliente::class)->insert(['contador_id' => $otro['id'], 'razon_social' => 'Cliente de otro'], true));
+        $empresaOtro = model(Empresa::class)->find(model(Empresa::class)->insert(['contador_id' => $otro['id'], 'razon_social' => 'Empresa de otro'], true));
         $documentos->insert([
-            'contador_id' => $otro['id'], 'cliente_id' => $clienteOtro['id'], 'tipo_documento_id' => $tipoId,
+            'contador_id' => $otro['id'], 'empresa_id' => $empresaOtro['id'], 'tipo_documento_id' => $tipoId,
             'periodo' => '2026-01', 'archivo' => '2.pdf',
         ]);
 

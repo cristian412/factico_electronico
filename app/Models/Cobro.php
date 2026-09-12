@@ -12,7 +12,7 @@ class Cobro extends TenantModel
     protected $deletedField     = 'deleted_at';
     protected $allowedFields    = [
         'contador_id',
-        'cliente_id',
+        'empresa_id',
         'monto',
         'fecha_pago',
         'forma_pago_id',

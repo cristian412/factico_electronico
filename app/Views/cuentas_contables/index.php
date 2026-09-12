@@ -3,18 +3,18 @@
 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
     <div>
         <p class="auth-eyebrow">Plan de cuentas</p>
-        <h1 style="margin:0;"><?= esc($cliente['razon_social']) ?></h1>
+        <h1 style="margin:0;"><?= esc($empresa['razon_social']) ?></h1>
     </div>
     <div style="display:flex;gap:10px;">
-        <a href="<?= site_url('clientes/' . $cliente['id'] . '/cuentas/nuevo') ?>" class="btn">+ Nueva cuenta</a>
+        <a href="<?= site_url('empresas/' . $empresa['id'] . '/cuentas/nuevo') ?>" class="btn">+ Nueva cuenta</a>
     </div>
 </div>
 <?= $this->include('libros_contables/_nav') ?>
 
 <?php if (empty($cuentas)) : ?>
     <div class="card" style="margin-top:20px;">
-        <p>Este cliente todavía no tiene plan de cuentas.</p>
-        <form action="<?= site_url('clientes/' . $cliente['id'] . '/cuentas/plantilla') ?>" method="post">
+        <p>Esta empresa todavía no tiene plan de cuentas.</p>
+        <form action="<?= site_url('empresas/' . $empresa['id'] . '/cuentas/plantilla') ?>" method="post">
             <?= csrf_field() ?>
             <button type="submit">Cargar plantilla inicial</button>
         </form>
@@ -35,7 +35,7 @@
             </thead>
             <tbody>
                 <?php foreach ($cuentas as $cuenta) : ?>
-                    <tr data-href="<?= site_url('clientes/' . $cliente['id'] . '/cuentas/' . $cuenta['id'] . '/editar') ?>">
+                    <tr data-href="<?= site_url('empresas/' . $empresa['id'] . '/cuentas/' . $cuenta['id'] . '/editar') ?>">
                         <td class="mono"><?= esc($cuenta['codigo']) ?></td>
                         <td style="padding-left:<?= (max(1, (int) $cuenta['nivel']) - 1) * 18 ?>px;<?= $cuenta['asignable'] ? '' : 'font-weight:600;color:var(--ink-faint);text-transform:uppercase;font-size:12.5px;letter-spacing:.03em;' ?>">
                             <?= esc($cuenta['nombre']) ?>

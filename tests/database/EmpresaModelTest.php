@@ -3,13 +3,13 @@
 namespace Tests\Database;
 
 use App\Libraries\TenantContext;
-use App\Models\Cliente;
+use App\Models\Empresa;
 use App\Models\Contador;
 use App\Models\Plan;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 
-final class ClienteModelTest extends CIUnitTestCase
+final class EmpresaModelTest extends CIUnitTestCase
 {
     use DatabaseTestTrait;
 
@@ -39,40 +39,40 @@ final class ClienteModelTest extends CIUnitTestCase
     public function testLasCredencialesSeGuardanCifradasYSeDescifranAlLeer(): void
     {
         $contador = $this->crearContador('a@test.local');
-        $clientes = model(Cliente::class);
+        $empresas = model(Empresa::class);
 
-        $id = $clientes->insert([
+        $id = $empresas->insert([
             'contador_id'    => $contador['id'],
-            'razon_social'   => 'Cliente Uno',
+            'razon_social'   => 'Empresa Uno',
             'marangatu_pass' => 'clave-secreta-123',
         ], true);
 
         // el valor crudo en la base no debe ser el texto plano
-        $crudo = $this->db->table('clientes')->where('id', $id)->get()->getRowArray();
+        $crudo = $this->db->table('empresas')->where('id', $id)->get()->getRowArray();
         $this->assertNotSame('clave-secreta-123', $crudo['marangatu_pass']);
         $this->assertNotSame('', (string) $crudo['marangatu_pass']);
 
         // pero el modelo lo devuelve descifrado
-        $fila = $clientes->find($id);
+        $fila = $empresas->find($id);
         $this->assertSame('clave-secreta-123', $fila['marangatu_pass']);
     }
 
-    public function testUnTenantNoVeClientesDeOtroTenant(): void
+    public function testUnTenantNoVeEmpresasDeOtroTenant(): void
     {
-        $clientes = model(Cliente::class);
+        $empresas = model(Empresa::class);
 
         $uno = $this->crearContador('uno@test.local');
-        $clientes->insert(['contador_id' => $uno['id'], 'razon_social' => 'Cliente de uno']);
+        $empresas->insert(['contador_id' => $uno['id'], 'razon_social' => 'Empresa de uno']);
 
         $otro = $this->crearContador('otro@test.local');
-        $clientes->insert(['contador_id' => $otro['id'], 'razon_social' => 'Cliente de otro']);
+        $empresas->insert(['contador_id' => $otro['id'], 'razon_social' => 'Empresa de otro']);
 
         TenantContext::set($otro['id']);
-        $cruzado = $clientes->where('contador_id', $uno['id'])->findAll();
+        $cruzado = $empresas->where('contador_id', $uno['id'])->findAll();
         $this->assertCount(0, $cruzado);
 
-        $propios = $clientes->findAll();
+        $propios = $empresas->findAll();
         $this->assertCount(1, $propios);
-        $this->assertSame('Cliente de otro', $propios[0]['razon_social']);
+        $this->assertSame('Empresa de otro', $propios[0]['razon_social']);
     }
 }

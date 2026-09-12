@@ -3,7 +3,7 @@
 namespace App\Controllers;
 
 use App\Libraries\TenantContext;
-use App\Models\Cliente;
+use App\Models\Empresa;
 use App\Models\CuentaContable;
 use CodeIgniter\Exceptions\PageNotFoundException;
 
@@ -13,27 +13,27 @@ use CodeIgniter\Exceptions\PageNotFoundException;
  * de Resultados. Son de solo lectura, así que van con consultas
  * directas (join asiento_detalles + asientos + cuentas_contables)
  * en vez de forzarlas a través de los modelos — pero siempre filtradas
- * también por contador_id, no solo cliente_id, aunque el cliente ya
+ * también por contador_id, no solo empresa_id, aunque la empresa ya
  * "pertenece" a un solo contador — es la misma defensa en profundidad
  * que TenantModel aplica en todos lados.
  */
 class LibrosContablesController extends BaseController
 {
-    public function diario($clienteId)
+    public function diario($empresaId)
     {
-        $cliente    = $this->clienteOFalla($clienteId);
+        $empresa    = $this->empresaOFalla($empresaId);
         $contadorId = TenantContext::get();
 
         $asientos = db_connect()->table('asientos a')
             ->select('a.id, a.numero, a.fecha, a.concepto')
-            ->where('a.cliente_id', $clienteId)
+            ->where('a.empresa_id', $empresaId)
             ->where('a.contador_id', $contadorId)
             ->where('a.deleted_at', null)
             ->orderBy('a.fecha', 'ASC')
             ->orderBy('a.numero', 'ASC')
             ->get()->getResultArray();
 
-        $cuentas = array_column(model(CuentaContable::class)->paraCliente((int) $clienteId), null, 'id');
+        $cuentas = array_column(model(CuentaContable::class)->paraEmpresa((int) $empresaId), null, 'id');
 
         if ($asientos) {
             $ids      = array_column($asientos, 'id');
@@ -49,21 +49,21 @@ class LibrosContablesController extends BaseController
 
         return view('libros_contables/diario', [
             'titulo'   => 'Libro Diario',
-            'cliente'  => $cliente,
+            'empresa'  => $empresa,
             'asientos' => $asientos,
             'cuentas'  => $cuentas,
         ]);
     }
 
-    public function mayor($clienteId)
+    public function mayor($empresaId)
     {
-        $cliente    = $this->clienteOFalla($clienteId);
+        $empresa    = $this->empresaOFalla($empresaId);
         $contadorId = TenantContext::get();
 
         $movimientos = db_connect()->table('asiento_detalles d')
             ->select('d.cuenta_id, d.debe, d.haber, d.concepto, a.fecha, a.numero, a.concepto as asiento_concepto')
             ->join('asientos a', 'a.id = d.asiento_id')
-            ->where('a.cliente_id', $clienteId)
+            ->where('a.empresa_id', $empresaId)
             ->where('a.contador_id', $contadorId)
             ->where('a.deleted_at', null)
             ->orderBy('d.cuenta_id')
@@ -71,7 +71,7 @@ class LibrosContablesController extends BaseController
             ->orderBy('a.numero')
             ->get()->getResultArray();
 
-        $cuentas = model(CuentaContable::class)->paraCliente((int) $clienteId);
+        $cuentas = model(CuentaContable::class)->paraEmpresa((int) $empresaId);
         $porCuenta = [];
         foreach ($cuentas as $c) {
             $porCuenta[$c['id']] = $c + ['movimientos' => [], 'saldo' => 0];
@@ -93,27 +93,27 @@ class LibrosContablesController extends BaseController
 
         return view('libros_contables/mayor', [
             'titulo'    => 'Libro Mayor',
-            'cliente'   => $cliente,
+            'empresa'   => $empresa,
             'porCuenta' => $porCuenta,
         ]);
     }
 
-    public function balance($clienteId)
+    public function balance($empresaId)
     {
-        $cliente    = $this->clienteOFalla($clienteId);
-        $filas      = $this->sumasYSaldos((int) $clienteId);
+        $empresa = $this->empresaOFalla($empresaId);
+        $filas   = $this->sumasYSaldos((int) $empresaId);
 
         return view('libros_contables/balance', [
             'titulo'  => 'Balance de Sumas y Saldos',
-            'cliente' => $cliente,
+            'empresa' => $empresa,
             'filas'   => $filas,
         ]);
     }
 
-    public function resultados($clienteId)
+    public function resultados($empresaId)
     {
-        $cliente = $this->clienteOFalla($clienteId);
-        $filas   = $this->sumasYSaldos((int) $clienteId);
+        $empresa = $this->empresaOFalla($empresaId);
+        $filas   = $this->sumasYSaldos((int) $empresaId);
 
         $ingresos = $egresos = [];
         $totalIngresos = $totalEgresos = 0;
@@ -134,7 +134,7 @@ class LibrosContablesController extends BaseController
 
         return view('libros_contables/resultados', [
             'titulo'        => 'Estado de Resultados',
-            'cliente'       => $cliente,
+            'empresa'       => $empresa,
             'ingresos'      => $ingresos,
             'egresos'       => $egresos,
             'totalIngresos' => $totalIngresos,
@@ -144,14 +144,14 @@ class LibrosContablesController extends BaseController
     }
 
     /** Suma de debe/haber y saldo (con signo según naturaleza) por cuenta — la base de Balance y Resultados. */
-    private function sumasYSaldos(int $clienteId): array
+    private function sumasYSaldos(int $empresaId): array
     {
         $contadorId = TenantContext::get();
 
         $sumas = db_connect()->table('asiento_detalles d')
             ->select('d.cuenta_id, SUM(d.debe) as suma_debe, SUM(d.haber) as suma_haber')
             ->join('asientos a', 'a.id = d.asiento_id')
-            ->where('a.cliente_id', $clienteId)
+            ->where('a.empresa_id', $empresaId)
             ->where('a.contador_id', $contadorId)
             ->where('a.deleted_at', null)
             ->groupBy('d.cuenta_id')
@@ -160,7 +160,7 @@ class LibrosContablesController extends BaseController
         $sumasPorCuenta = array_column($sumas, null, 'cuenta_id');
         $filas          = [];
 
-        foreach (model(CuentaContable::class)->paraCliente($clienteId) as $cuenta) {
+        foreach (model(CuentaContable::class)->paraEmpresa($empresaId) as $cuenta) {
             $suma = $sumasPorCuenta[$cuenta['id']] ?? ['suma_debe' => 0, 'suma_haber' => 0];
             $debe  = (int) $suma['suma_debe'];
             $haber = (int) $suma['suma_haber'];
@@ -172,14 +172,14 @@ class LibrosContablesController extends BaseController
         return $filas;
     }
 
-    private function clienteOFalla($clienteId): array
+    private function empresaOFalla($empresaId): array
     {
-        $cliente = model(Cliente::class)->find($clienteId);
+        $empresa = model(Empresa::class)->find($empresaId);
 
-        if (! $cliente) {
+        if (! $empresa) {
             throw PageNotFoundException::forPageNotFound();
         }
 
-        return $cliente;
+        return $empresa;
     }
 }

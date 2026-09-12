@@ -3,7 +3,7 @@
 namespace App\Controllers;
 
 use App\Controllers\Crud\CrudController;
-use App\Models\Cliente;
+use App\Models\Empresa;
 use App\Models\Documento;
 use App\Models\TipoDocumento;
 use CodeIgniter\Exceptions\PageNotFoundException;
@@ -19,7 +19,7 @@ class DocumentosController extends CrudController
     protected string $tituloSingular = 'Documento';
 
     protected array $columnas = [
-        'cliente'      => 'Cliente',
+        'empresa'      => 'Empresa',
         'tipo'         => 'Tipo',
         'periodo'      => 'Período',
     ];
@@ -30,14 +30,14 @@ class DocumentosController extends CrudController
         parent::initController($request, $response, $logger);
 
         $this->campos = [
-            'cliente_id' => [
-                'label'      => 'Cliente',
+            'empresa_id' => [
+                'label'      => 'Empresa',
                 'tipo'       => 'select',
                 'requerido'  => true,
                 'reglas'     => 'required|is_natural_no_zero',
-                'perteneceA' => Cliente::class,
+                'perteneceA' => Empresa::class,
                 'opciones'   => static fn () => array_column(
-                    model(Cliente::class)->orderBy('razon_social')->findAll(),
+                    model(Empresa::class)->orderBy('razon_social')->findAll(),
                     'razon_social',
                     'id'
                 ),
@@ -63,11 +63,11 @@ class DocumentosController extends CrudController
     public function index()
     {
         $documentos = model(Documento::class)->orderBy('periodo', 'DESC')->findAll();
-        $clientes   = array_column(model(Cliente::class)->findAll(), 'razon_social', 'id');
+        $empresas   = array_column(model(Empresa::class)->findAll(), 'razon_social', 'id');
         $tipos      = model(TipoDocumento::class)->paraSelect();
 
         foreach ($documentos as &$fila) {
-            $fila['cliente'] = $clientes[$fila['cliente_id']] ?? '?';
+            $fila['empresa'] = $empresas[$fila['empresa_id']] ?? '?';
             $fila['tipo']    = $tipos[$fila['tipo_documento_id']] ?? '?';
         }
 

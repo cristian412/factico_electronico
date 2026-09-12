@@ -3,13 +3,19 @@
 namespace App\Models;
 
 /**
- * Cliente fiscal (contribuyente) de un contador. Las columnas de
- * `$credenciales` se cifran al guardar y se descifran al leer — nunca
- * viajan en texto plano hacia o desde la base (decisión §2.03).
+ * Empresa (contribuyente) de un contador — antes se llamaba "Cliente",
+ * renombrada para liberar ese nombre: en el mapa de módulos,
+ * "Cliente"/"Proveedor" va a significar los terceros con los que ESTA
+ * empresa comercia, un concepto totalmente distinto. Ver la migración
+ * RenombrarClientesAEmpresas.
+ *
+ * Las columnas de `$credenciales` se cifran al guardar y se descifran
+ * al leer — nunca viajan en texto plano hacia o desde la base
+ * (decisión §2.03).
  */
-class Cliente extends TenantModel
+class Empresa extends TenantModel
 {
-    protected $table            = 'clientes';
+    protected $table            = 'empresas';
     protected $primaryKey       = 'id';
     protected $useAutoIncrement = true;
     protected $returnType       = 'array';

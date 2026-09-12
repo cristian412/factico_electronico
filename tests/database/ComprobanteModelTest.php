@@ -3,7 +3,7 @@
 namespace Tests\Database;
 
 use App\Libraries\TenantContext;
-use App\Models\Cliente;
+use App\Models\Empresa;
 use App\Models\Comprobante;
 use App\Models\Contador;
 use App\Models\Plan;
@@ -41,13 +41,13 @@ final class ComprobanteModelTest extends CIUnitTestCase
     public function testElTotalSeCalculaSoloYElPeriodoSeDerivaDeLaFecha(): void
     {
         $contador = $this->crearContador('a@test.local');
-        $cliente  = model(Cliente::class)->find(model(Cliente::class)->insert(['contador_id' => $contador['id'], 'razon_social' => 'Cliente uno'], true));
+        $empresa  = model(Empresa::class)->find(model(Empresa::class)->insert(['contador_id' => $contador['id'], 'razon_social' => 'Empresa uno'], true));
         $tipoId   = model(TipoComprobante::class)->insert(['nombre' => 'FACTURA'], true);
 
         $comprobantes = model(Comprobante::class);
         $id           = $comprobantes->insert([
             'contador_id'         => $contador['id'],
-            'cliente_id'          => $cliente['id'],
+            'empresa_id'          => $empresa['id'],
             'tipo_comprobante_id' => $tipoId,
             'tipo_registro'       => 'compras',
             'razon_social'        => 'Proveedor X',
@@ -69,16 +69,16 @@ final class ComprobanteModelTest extends CIUnitTestCase
         $tipoId       = model(TipoComprobante::class)->insert(['nombre' => 'FACTURA'], true);
 
         $uno         = $this->crearContador('uno@test.local');
-        $clienteUno  = model(Cliente::class)->find(model(Cliente::class)->insert(['contador_id' => $uno['id'], 'razon_social' => 'Cliente de uno'], true));
+        $empresaUno  = model(Empresa::class)->find(model(Empresa::class)->insert(['contador_id' => $uno['id'], 'razon_social' => 'Empresa de uno'], true));
         $comprobantes->insert([
-            'contador_id' => $uno['id'], 'cliente_id' => $clienteUno['id'], 'tipo_comprobante_id' => $tipoId,
+            'contador_id' => $uno['id'], 'empresa_id' => $empresaUno['id'], 'tipo_comprobante_id' => $tipoId,
             'tipo_registro' => 'ventas', 'razon_social' => 'X', 'identificador' => '1', 'fecha_emision' => '2026-01-01',
         ]);
 
         $otro         = $this->crearContador('otro@test.local');
-        $clienteOtro  = model(Cliente::class)->find(model(Cliente::class)->insert(['contador_id' => $otro['id'], 'razon_social' => 'Cliente de otro'], true));
+        $empresaOtro  = model(Empresa::class)->find(model(Empresa::class)->insert(['contador_id' => $otro['id'], 'razon_social' => 'Empresa de otro'], true));
         $comprobantes->insert([
-            'contador_id' => $otro['id'], 'cliente_id' => $clienteOtro['id'], 'tipo_comprobante_id' => $tipoId,
+            'contador_id' => $otro['id'], 'empresa_id' => $empresaOtro['id'], 'tipo_comprobante_id' => $tipoId,
             'tipo_registro' => 'ventas', 'razon_social' => 'Y', 'identificador' => '2', 'fecha_emision' => '2026-01-01',
         ]);
 

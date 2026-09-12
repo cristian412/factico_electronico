@@ -10,7 +10,7 @@ use App\Models\ImputacionContable;
 
 /**
  * Arma el asiento de un comprobante y lo guarda, si la configuración
- * contable del cliente alcanza para resolverlo. Si falta algo (una
+ * contable de la empresa alcanza para resolverlo. Si falta algo (una
  * cuenta sin configurar, ninguna imputación para la categoría), no
  * revienta: el comprobante se guarda igual, sin asiento, y el motivo
  * queda en la respuesta para mostrarlo en pantalla.
@@ -27,11 +27,11 @@ class AsientoGenerador
     /** @return array{ok: bool, asiento_id: ?int, motivo: ?string} */
     public function generarDesdeComprobante(array $comprobante): array
     {
-        $clienteId = (int) $comprobante['cliente_id'];
+        $empresaId = (int) $comprobante['empresa_id'];
         $esVenta   = in_array($comprobante['tipo_registro'], ['ventas', 'ingresos'], true);
         $esCredito = $comprobante['condicion_venta'] === 'credito';
 
-        $config = model(ConfiguracionContable::class)->paraCliente($clienteId);
+        $config = model(ConfiguracionContable::class)->paraEmpresa($empresaId);
 
         $campoContrapartida = $esVenta
             ? ($esCredito ? 'cuenta_clientes_id' : 'cuenta_caja_id')
@@ -40,13 +40,13 @@ class AsientoGenerador
         $cuentaContrapartida = $config[$campoContrapartida] ?? null;
 
         if (! $cuentaContrapartida) {
-            return $this->falla('Falta configurar la cuenta de ' . $this->nombreCuenta($campoContrapartida) . ' para este cliente.');
+            return $this->falla('Falta configurar la cuenta de ' . $this->nombreCuenta($campoContrapartida) . ' para esta empresa.');
         }
 
-        $cuentaImputada = model(ImputacionContable::class)->resolverCuenta($clienteId, $comprobante['tipo_registro'], $comprobante['categoria_id'] ?? null);
+        $cuentaImputada = model(ImputacionContable::class)->resolverCuenta($empresaId, $comprobante['tipo_registro'], $comprobante['categoria_id'] ?? null);
 
         if (! $cuentaImputada) {
-            return $this->falla('No hay una cuenta de imputación configurada para "' . $comprobante['tipo_registro'] . '" en este cliente.');
+            return $this->falla('No hay una cuenta de imputación configurada para "' . $comprobante['tipo_registro'] . '" en esta empresa.');
         }
 
         $total = (int) $comprobante['total'];
@@ -71,7 +71,7 @@ class AsientoGenerador
         $cuentaIva5  = $config[$campoIva5] ?? null;
 
         if (($iva10 > 0 && ! $cuentaIva10) || ($iva5 > 0 && ! $cuentaIva5)) {
-            return $this->falla('Falta configurar una cuenta de IVA para este cliente.');
+            return $this->falla('Falta configurar una cuenta de IVA para esta empresa.');
         }
 
         $lineas = $esVenta
@@ -123,8 +123,8 @@ class AsientoGenerador
 
         $asientos  = model(Asiento::class);
         $asientoId = $asientos->insert([
-            'cliente_id'  => $comprobante['cliente_id'],
-            'numero'      => $asientos->siguienteNumero((int) $comprobante['cliente_id']),
+            'empresa_id'  => $comprobante['empresa_id'],
+            'numero'      => $asientos->siguienteNumero((int) $comprobante['empresa_id']),
             'fecha'       => $comprobante['fecha_emision'],
             'concepto'    => 'Comprobante ' . ($comprobante['numero_comprobante'] ?: ('#' . $comprobante['id'])) . ' — ' . $comprobante['razon_social'],
             'origen_tipo' => 'comprobante',

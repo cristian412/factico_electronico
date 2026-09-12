@@ -1,12 +1,12 @@
 <?= $this->include('layout/app_header') ?>
 
 <p class="auth-eyebrow">Configuración contable</p>
-<h1 style="margin-top:0;"><?= esc($cliente['razon_social']) ?></h1>
+<h1 style="margin-top:0;"><?= esc($empresa['razon_social']) ?></h1>
 <?= $this->include('libros_contables/_nav') ?>
 
 <?php if (empty($opcionesCuenta)) : ?>
     <div class="callout warn card" style="margin-top:16px;border-left:4px solid var(--brick);">
-        <p style="margin:0;">Este cliente todavía no tiene <strong>cuentas asignables</strong> en su plan de cuentas. Cargalas primero para poder configurar nada acá.</p>
+        <p style="margin:0;">Esta empresa todavía no tiene <strong>cuentas asignables</strong> en su plan de cuentas. Cargalas primero para poder configurar nada acá.</p>
     </div>
 <?php else : ?>
 
@@ -15,7 +15,7 @@
         <p style="font-size:13.5px;color:var(--ink-soft);margin-top:-6px;">
             La mitad fija de cada asiento — a qué cuenta va la caja/banco, los proveedores, el IVA...
         </p>
-        <form action="<?= site_url('clientes/' . $cliente['id'] . '/configuracion-contable') ?>" method="post">
+        <form action="<?= site_url('empresas/' . $empresa['id'] . '/configuracion-contable') ?>" method="post">
             <?= csrf_field() ?>
             <?= scaffold_campos($campos, $valores) ?>
             <div style="margin-top:22px;"><button type="submit">Guardar</button></div>
@@ -38,7 +38,7 @@
                             <td><?= esc($imp['categoria_nombre']) ?></td>
                             <td><?= esc($imp['cuenta_nombre']) ?></td>
                             <td>
-                                <form action="<?= site_url('clientes/' . $cliente['id'] . '/configuracion-contable/imputaciones/' . $imp['id'] . '/eliminar') ?>" method="post" onsubmit="return confirm('¿Eliminar esta imputación?');">
+                                <form action="<?= site_url('empresas/' . $empresa['id'] . '/configuracion-contable/imputaciones/' . $imp['id'] . '/eliminar') ?>" method="post" onsubmit="return confirm('¿Eliminar esta imputación?');">
                                     <?= csrf_field() ?>
                                     <button type="submit" style="background:transparent;color:var(--brick);padding:2px 8px;">✕</button>
                                 </form>
@@ -49,7 +49,7 @@
             </table>
         <?php endif; ?>
 
-        <form action="<?= site_url('clientes/' . $cliente['id'] . '/configuracion-contable/imputaciones') ?>" method="post">
+        <form action="<?= site_url('empresas/' . $empresa['id'] . '/configuracion-contable/imputaciones') ?>" method="post">
             <?= csrf_field() ?>
             <label for="campo_tipo_registro">Libro</label>
             <select id="campo_tipo_registro" name="tipo_registro" required>

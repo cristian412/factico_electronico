@@ -3,15 +3,15 @@
 namespace App\Controllers;
 
 use App\Models\CategoriaComprobante;
-use App\Models\Cliente;
 use App\Models\ConfiguracionContable;
 use App\Models\CuentaContable;
+use App\Models\Empresa;
 use App\Models\ImputacionContable;
 use CodeIgniter\Exceptions\PageNotFoundException;
 
 /**
  * "Todo eso debe estar en la configuración del cliente" — panel único
- * por cliente con dos partes: las cuentas fijas que arma cada asiento
+ * por empresa con dos partes: las cuentas fijas que arma cada asiento
  * (caja, proveedores, IVA...) y la imputación por categoría que pidió
  * Cristian ("compras -> gastos = cuenta X, compras -> costos = cuenta Y").
  */
@@ -35,10 +35,10 @@ class ConfiguracionContableController extends BaseController
         'egresos'  => 'Egresos',
     ];
 
-    public function index($clienteId)
+    public function index($empresaId)
     {
-        $cliente        = $this->clienteOFalla($clienteId);
-        $opcionesCuenta = model(CuentaContable::class)->paraSelect((int) $clienteId);
+        $empresa        = $this->empresaOFalla($empresaId);
+        $opcionesCuenta = model(CuentaContable::class)->paraSelect((int) $empresaId);
 
         $campos = [];
         foreach ($this->camposFijos as $campo => $label) {
@@ -47,34 +47,34 @@ class ConfiguracionContableController extends BaseController
 
         return view('configuracion_contable/index', [
             'titulo'            => 'Configuración contable',
-            'cliente'           => $cliente,
+            'empresa'           => $empresa,
             'campos'            => $campos,
-            'valores'           => model(ConfiguracionContable::class)->paraCliente((int) $clienteId),
+            'valores'           => model(ConfiguracionContable::class)->paraEmpresa((int) $empresaId),
             'opcionesCuenta'    => $opcionesCuenta,
             'tiposRegistro'     => $this->tiposRegistro,
-            'imputaciones'      => $this->imputacionesConNombres((int) $clienteId),
+            'imputaciones'      => $this->imputacionesConNombres((int) $empresaId),
             'opcionesCategoria' => model(CategoriaComprobante::class)->paraSelect(),
         ]);
     }
 
-    public function guardar($clienteId)
+    public function guardar($empresaId)
     {
-        $this->clienteOFalla($clienteId);
+        $this->empresaOFalla($empresaId);
 
         $datos = [];
         foreach (array_keys($this->camposFijos) as $campo) {
-            $valor          = $this->request->getPost($campo);
-            $datos[$campo]  = $valor !== '' ? $valor : null;
+            $valor         = $this->request->getPost($campo);
+            $datos[$campo] = $valor !== '' ? $valor : null;
         }
 
-        model(ConfiguracionContable::class)->guardarParaCliente((int) $clienteId, $datos);
+        model(ConfiguracionContable::class)->guardarParaEmpresa((int) $empresaId, $datos);
 
-        return redirect()->to(site_url("clientes/{$clienteId}/configuracion-contable"))->with('success', 'Configuración guardada.');
+        return redirect()->to(site_url("empresas/{$empresaId}/configuracion-contable"))->with('success', 'Configuración guardada.');
     }
 
-    public function crearImputacion($clienteId)
+    public function crearImputacion($empresaId)
     {
-        $this->clienteOFalla($clienteId);
+        $this->empresaOFalla($empresaId);
 
         $reglas = [
             'tipo_registro' => 'required|in_list[ventas,compras,ingresos,egresos]',
@@ -83,20 +83,20 @@ class ConfiguracionContableController extends BaseController
         ];
 
         if (! $this->validate($reglas)) {
-            return redirect()->to(site_url("clientes/{$clienteId}/configuracion-contable"))->with('errors', $this->validator->getErrors());
+            return redirect()->to(site_url("empresas/{$empresaId}/configuracion-contable"))->with('errors', $this->validator->getErrors());
         }
 
         $categoriaId = $this->request->getPost('categoria_id') ?: null;
         $cuentaId    = (int) $this->request->getPost('cuenta_id');
 
-        if (! model(CuentaContable::class)->where('cliente_id', $clienteId)->find($cuentaId)) {
-            return redirect()->to(site_url("clientes/{$clienteId}/configuracion-contable"))->with('error', 'Esa cuenta no pertenece a este cliente.');
+        if (! model(CuentaContable::class)->where('empresa_id', $empresaId)->find($cuentaId)) {
+            return redirect()->to(site_url("empresas/{$empresaId}/configuracion-contable"))->with('error', 'Esa cuenta no pertenece a esta empresa.');
         }
 
         $imputaciones = model(ImputacionContable::class);
         $tipoRegistro = $this->request->getPost('tipo_registro');
 
-        $existente = $imputaciones->where('cliente_id', $clienteId)
+        $existente = $imputaciones->where('empresa_id', $empresaId)
             ->where('tipo_registro', $tipoRegistro)
             ->where('categoria_id', $categoriaId)
             ->first();
@@ -106,44 +106,44 @@ class ConfiguracionContableController extends BaseController
         if ($existente) {
             $imputaciones->update($existente['id'], $datos);
         } else {
-            $datos['cliente_id'] = $clienteId;
+            $datos['empresa_id'] = $empresaId;
             $imputaciones->insert($datos);
         }
 
-        return redirect()->to(site_url("clientes/{$clienteId}/configuracion-contable"))->with('success', 'Imputación guardada.');
+        return redirect()->to(site_url("empresas/{$empresaId}/configuracion-contable"))->with('success', 'Imputación guardada.');
     }
 
-    public function eliminarImputacion($clienteId, $id)
+    public function eliminarImputacion($empresaId, $id)
     {
-        $this->clienteOFalla($clienteId);
-        model(ImputacionContable::class)->where('cliente_id', $clienteId)->delete($id);
+        $this->empresaOFalla($empresaId);
+        model(ImputacionContable::class)->where('empresa_id', $empresaId)->delete($id);
 
-        return redirect()->to(site_url("clientes/{$clienteId}/configuracion-contable"))->with('success', 'Imputación eliminada.');
+        return redirect()->to(site_url("empresas/{$empresaId}/configuracion-contable"))->with('success', 'Imputación eliminada.');
     }
 
-    private function imputacionesConNombres(int $clienteId): array
+    private function imputacionesConNombres(int $empresaId): array
     {
-        $imputaciones = model(ImputacionContable::class)->paraCliente($clienteId);
-        $cuentas      = array_column(model(CuentaContable::class)->paraCliente($clienteId), null, 'id');
+        $imputaciones = model(ImputacionContable::class)->paraEmpresa($empresaId);
+        $cuentas      = array_column(model(CuentaContable::class)->paraEmpresa($empresaId), null, 'id');
         $categorias   = model(CategoriaComprobante::class)->paraSelect();
 
         foreach ($imputaciones as &$fila) {
-            $cuenta              = $cuentas[$fila['cuenta_id']] ?? null;
-            $fila['cuenta_nombre'] = $cuenta ? $cuenta['codigo'] . ' — ' . $cuenta['nombre'] : '?';
+            $cuenta                   = $cuentas[$fila['cuenta_id']] ?? null;
+            $fila['cuenta_nombre']    = $cuenta ? $cuenta['codigo'] . ' — ' . $cuenta['nombre'] : '?';
             $fila['categoria_nombre'] = $fila['categoria_id'] ? ($categorias[$fila['categoria_id']] ?? '?') : '(default del tipo)';
         }
 
         return $imputaciones;
     }
 
-    private function clienteOFalla($clienteId): array
+    private function empresaOFalla($empresaId): array
     {
-        $cliente = model(Cliente::class)->find($clienteId);
+        $empresa = model(Empresa::class)->find($empresaId);
 
-        if (! $cliente) {
+        if (! $empresa) {
             throw PageNotFoundException::forPageNotFound();
         }
 
-        return $cliente;
+        return $empresa;
     }
 }

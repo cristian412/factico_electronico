@@ -11,13 +11,13 @@ $routes->get('logout', 'Auth::logout');
 $routes->get('registro', 'Auth::registro');
 $routes->post('registro', 'Auth::crearContador');
 
-$routes->group('clientes', ['filter' => 'auth'], static function ($routes) {
-    $routes->get('/', 'ClientesController::index');
-    $routes->get('nuevo', 'ClientesController::nuevo');
-    $routes->post('/', 'ClientesController::crear');
-    $routes->get('(:num)/editar', 'ClientesController::editar/$1');
-    $routes->post('(:num)', 'ClientesController::actualizar/$1');
-    $routes->post('(:num)/eliminar', 'ClientesController::eliminar/$1');
+$routes->group('empresas', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'EmpresasController::index');
+    $routes->get('nuevo', 'EmpresasController::nuevo');
+    $routes->post('/', 'EmpresasController::crear');
+    $routes->get('(:num)/editar', 'EmpresasController::editar/$1');
+    $routes->post('(:num)', 'EmpresasController::actualizar/$1');
+    $routes->post('(:num)/eliminar', 'EmpresasController::eliminar/$1');
 });
 
 $routes->group('comprobantes', ['filter' => 'auth'], static function ($routes) {
@@ -39,7 +39,7 @@ $routes->group('documentos', ['filter' => 'auth'], static function ($routes) {
     $routes->get('(:num)/archivo', 'DocumentosController::archivo/$1');
 });
 
-$routes->group('clientes/(:num)/cuentas', ['filter' => 'auth'], static function ($routes) {
+$routes->group('empresas/(:num)/cuentas', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'CuentaContableController::index/$1');
     $routes->post('plantilla', 'CuentaContableController::cargarPlantilla/$1');
     $routes->get('nuevo', 'CuentaContableController::nuevo/$1');
@@ -49,14 +49,14 @@ $routes->group('clientes/(:num)/cuentas', ['filter' => 'auth'], static function 
     $routes->post('(:num)/eliminar', 'CuentaContableController::eliminar/$1/$2');
 });
 
-$routes->group('clientes/(:num)/configuracion-contable', ['filter' => 'auth'], static function ($routes) {
+$routes->group('empresas/(:num)/configuracion-contable', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'ConfiguracionContableController::index/$1');
     $routes->post('/', 'ConfiguracionContableController::guardar/$1');
     $routes->post('imputaciones', 'ConfiguracionContableController::crearImputacion/$1');
     $routes->post('imputaciones/(:num)/eliminar', 'ConfiguracionContableController::eliminarImputacion/$1/$2');
 });
 
-$routes->group('clientes/(:num)', ['filter' => 'auth'], static function ($routes) {
+$routes->group('empresas/(:num)', ['filter' => 'auth'], static function ($routes) {
     $routes->get('libro-diario', 'LibrosContablesController::diario/$1');
     $routes->get('libro-mayor', 'LibrosContablesController::mayor/$1');
     $routes->get('balance', 'LibrosContablesController::balance/$1');

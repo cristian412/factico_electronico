@@ -12,7 +12,7 @@ class Comprobante extends TenantModel
     protected $deletedField     = 'deleted_at';
     protected $allowedFields    = [
         'contador_id',
-        'cliente_id',
+        'empresa_id',
         'tipo_comprobante_id',
         'categoria_id',
         'forma_pago_id',

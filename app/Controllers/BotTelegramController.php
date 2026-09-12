@@ -10,7 +10,7 @@ use App\Libraries\TenantContext;
 use App\Models\BotSesion;
 use App\Models\BotTrabajo;
 use App\Models\BotVinculacion;
-use App\Models\Cliente;
+use App\Models\Empresa;
 use App\Models\Comprobante;
 use App\Models\Contador;
 use CodeIgniter\Exceptions\PageNotFoundException;
@@ -25,7 +25,7 @@ use Psr\Log\LoggerInterface;
  *  1. Multi-tenant: un chat de Telegram se vincula a un contador via
  *     /start CODIGO (bot_vinculaciones), en vez de asumir un solo RUC
  *     global. Una vez resuelto el contador, se activa TenantContext
- *     como en cualquier request autenticado — Comprobante/Cliente se
+ *     como en cualquier request autenticado — Comprobante/Empresa se
  *     scopean solos.
  *  2. Estado en base (bot_sesiones/bot_updates_procesados) en vez de
  *     archivos sueltos por chat_id.
@@ -197,7 +197,7 @@ class BotTelegramController extends BaseController
             $vinculaciones->insert(['contador_id' => $contador['id'], 'chat_id' => $chatId, 'telegram_nombre' => $nombre]);
         }
 
-        $this->telegram->enviarMensaje($chatId, "✅ Vinculado a {$contador['razon_social']}.\n\nAhora registrá el cliente con /ruc 1234567-8");
+        $this->telegram->enviarMensaje($chatId, "✅ Vinculado a {$contador['razon_social']}.\n\nAhora registrá la empresa con /ruc 1234567-8");
     }
 
     private function registrarRuc(string $chatId, int $contadorId, string $ruc): void
@@ -209,10 +209,10 @@ class BotTelegramController extends BaseController
         }
 
         [$rucNumero] = explode('-', $ruc);
-        $cliente     = model(Cliente::class)->where('ruc', $rucNumero)->first();
+        $empresa     = model(Empresa::class)->where('ruc', $rucNumero)->first();
 
-        if (! $cliente) {
-            $this->telegram->enviarMensaje($chatId, "⚠️ No encontré ningún cliente con RUC {$ruc} en tu estudio.\nRegistralo primero en FACTICO y volvé a intentar.");
+        if (! $empresa) {
+            $this->telegram->enviarMensaje($chatId, "⚠️ No encontré ninguna empresa con RUC {$ruc} en tu estudio.\nRegistrala primero en FACTICO y volvé a intentar.");
 
             return;
         }
@@ -220,7 +220,7 @@ class BotTelegramController extends BaseController
         model(BotSesion::class)->paraChat($chatId);
         model(BotSesion::class)->where('chat_id', $chatId)->set([
             'ruc_base'   => $ruc,
-            'cliente_id' => $cliente['id'],
+            'empresa_id' => $empresa['id'],
         ])->update();
 
         $teclado = ['inline_keyboard' => [
@@ -230,7 +230,7 @@ class BotTelegramController extends BaseController
             [['text' => '📤 Egresos', 'callback_data' => 'libro_egresos']],
         ]];
 
-        $this->telegram->enviarMensaje($chatId, "✅ Cliente: {$cliente['razon_social']}\n\nSeleccioná el libro:", $teclado);
+        $this->telegram->enviarMensaje($chatId, "✅ Empresa: {$empresa['razon_social']}\n\nSeleccioná el libro:", $teclado);
     }
 
     private function registrarLibroTexto(string $chatId, string $libro): void
@@ -261,8 +261,8 @@ class BotTelegramController extends BaseController
     {
         $sesion = model(BotSesion::class)->paraChat($chatId);
 
-        if (empty($sesion['cliente_id'])) {
-            $this->telegram->enviarMensaje($chatId, "⚠️ Primero registrá el cliente.\nUsá /ruc 1234567-8");
+        if (empty($sesion['empresa_id'])) {
+            $this->telegram->enviarMensaje($chatId, "⚠️ Primero registrá la empresa.\nUsá /ruc 1234567-8");
 
             return;
         }

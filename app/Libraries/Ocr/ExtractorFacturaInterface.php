@@ -13,7 +13,7 @@ interface ExtractorFacturaInterface
 {
     /**
      * @param string $rutaImagenLocal ruta a una imagen ya descargada en disco
-     * @param array{clientes_conocidos?: list<array{ruc: string, razon_social: string}>} $contexto
+     * @param array{empresas_conocidas?: list<array{ruc: string, razon_social: string}>} $contexto
      *
      * @return array{
      *   identificador?: ?string, razon_social?: ?string, fecha_emision?: ?string,

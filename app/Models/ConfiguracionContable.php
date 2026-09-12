@@ -10,7 +10,7 @@ class ConfiguracionContable extends TenantModel
     protected $returnType       = 'array';
     protected $allowedFields    = [
         'contador_id',
-        'cliente_id',
+        'empresa_id',
         'cuenta_caja_id',
         'cuenta_bancos_id',
         'cuenta_proveedores_id',
@@ -28,20 +28,20 @@ class ConfiguracionContable extends TenantModel
 
     protected $beforeInsert = ['setTenantOnInsert'];
 
-    public function paraCliente(int $clienteId): array
+    public function paraEmpresa(int $empresaId): array
     {
-        return $this->where('cliente_id', $clienteId)->first() ?? [];
+        return $this->where('empresa_id', $empresaId)->first() ?? [];
     }
 
-    /** Crea o actualiza la fila única del cliente — nunca hay que pensar en "insert vs update" desde el controller. */
-    public function guardarParaCliente(int $clienteId, array $datos): void
+    /** Crea o actualiza la fila única de la empresa — nunca hay que pensar en "insert vs update" desde el controller. */
+    public function guardarParaEmpresa(int $empresaId, array $datos): void
     {
-        $existente = $this->where('cliente_id', $clienteId)->first();
+        $existente = $this->where('empresa_id', $empresaId)->first();
 
         if ($existente) {
             $this->update($existente['id'], $datos);
         } else {
-            $datos['cliente_id'] = $clienteId;
+            $datos['empresa_id'] = $empresaId;
             $this->insert($datos);
         }
     }

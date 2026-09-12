@@ -2,8 +2,8 @@
 
 <h1><?= esc($titulo) ?></h1>
 
-<?php if ($ruta === 'clientes' && ! empty($valores['id'])) : ?>
-    <p style="margin-top:-8px;"><a href="<?= site_url('clientes/' . $valores['id'] . '/cuentas') ?>">📒 Ver plan de cuentas de este cliente</a></p>
+<?php if ($ruta === 'empresas' && ! empty($valores['id'])) : ?>
+    <p style="margin-top:-8px;"><a href="<?= site_url('empresas/' . $valores['id'] . '/cuentas') ?>">📒 Ver plan de cuentas de esta empresa</a></p>
 <?php endif; ?>
 
 <div class="card" style="max-width:640px;">

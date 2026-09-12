@@ -1,12 +1,12 @@
 <?= $this->include('layout/app_header') ?>
 
 <p class="auth-eyebrow">Libro Mayor</p>
-<h1 style="margin-top:0;"><?= esc($cliente['razon_social']) ?></h1>
+<h1 style="margin-top:0;"><?= esc($empresa['razon_social']) ?></h1>
 <?= $this->include('libros_contables/_nav') ?>
 
 <?php if (empty($porCuenta)) : ?>
     <div class="card" style="margin-top:16px;">
-        <p style="margin:0;">Todavía no hay movimientos para este cliente.</p>
+        <p style="margin:0;">Todavía no hay movimientos para esta empresa.</p>
     </div>
 <?php else : ?>
     <?php foreach ($porCuenta as $cuenta) : ?>

@@ -12,7 +12,7 @@ class Documento extends TenantModel
     protected $deletedField     = 'deleted_at';
     protected $allowedFields    = [
         'contador_id',
-        'cliente_id',
+        'empresa_id',
         'tipo_documento_id',
         'usuario_id',
         'periodo',

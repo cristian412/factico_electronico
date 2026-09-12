@@ -3,7 +3,7 @@
 namespace App\Controllers;
 
 use App\Controllers\Crud\CrudController;
-use App\Models\Cliente;
+use App\Models\Empresa;
 use App\Models\Cobro;
 use App\Models\FormaPago;
 use CodeIgniter\HTTP\RequestInterface;
@@ -18,7 +18,7 @@ class CobrosController extends CrudController
     protected string $tituloSingular = 'Cobro';
 
     protected array $columnas = [
-        'cliente'    => 'Cliente',
+        'empresa'    => 'Empresa',
         'monto'      => 'Monto',
         'fecha_pago' => 'Fecha',
         'forma_pago' => 'Forma de pago',
@@ -30,14 +30,14 @@ class CobrosController extends CrudController
         parent::initController($request, $response, $logger);
 
         $this->campos = [
-            'cliente_id' => [
-                'label'      => 'Cliente',
+            'empresa_id' => [
+                'label'      => 'Empresa',
                 'tipo'       => 'select',
                 'requerido'  => true,
                 'reglas'     => 'required|is_natural_no_zero',
-                'perteneceA' => Cliente::class,
+                'perteneceA' => Empresa::class,
                 'opciones'   => static fn () => array_column(
-                    model(Cliente::class)->orderBy('razon_social')->findAll(),
+                    model(Empresa::class)->orderBy('razon_social')->findAll(),
                     'razon_social',
                     'id'
                 ),
@@ -67,11 +67,11 @@ class CobrosController extends CrudController
     public function index()
     {
         $cobros    = model(Cobro::class)->orderBy('fecha_pago', 'DESC')->findAll();
-        $clientes  = array_column(model(Cliente::class)->findAll(), 'razon_social', 'id');
+        $empresas  = array_column(model(Empresa::class)->findAll(), 'razon_social', 'id');
         $formas    = model(FormaPago::class)->paraSelect();
 
         foreach ($cobros as &$fila) {
-            $fila['cliente']    = $clientes[$fila['cliente_id']] ?? '?';
+            $fila['empresa']    = $empresas[$fila['empresa_id']] ?? '?';
             $fila['forma_pago'] = $formas[$fila['forma_pago_id']] ?? '—';
             $fila['monto']      = number_format((float) $fila['monto'], 0, ',', '.') . ' Gs.';
         }

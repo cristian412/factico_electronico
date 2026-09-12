@@ -8,11 +8,11 @@ use Throwable;
 
 /**
  * Extrae los campos de una factura con GPT-4o (visión). Portado del
- * bot legacy con un cambio de fondo: la lista de "clientes conocidos"
+ * bot legacy con un cambio de fondo: la lista de "empresas conocidas"
  * para ayudar a la IA a corregir el RUC detectado ya no es un
  * if-chain hardcodeado con los RUC de Cristian — viene de
- * `$contexto['clientes_conocidos']`, que el controller arma leyendo
- * los clientes reales del contador vinculado a ese chat.
+ * `$contexto['empresas_conocidas']`, que el controller arma leyendo
+ * las empresas reales del contador vinculado a ese chat.
  */
 class OpenAiExtractor implements ExtractorFacturaInterface
 {
@@ -65,15 +65,15 @@ class OpenAiExtractor implements ExtractorFacturaInterface
     /** Separado de extraer() para poder probarlo sin llamar a la red. */
     public function armarPrompt(array $contexto): string
     {
-        $instruccionClientes = '';
+        $instruccionEmpresas = '';
 
-        if (! empty($contexto['clientes_conocidos'])) {
+        if (! empty($contexto['empresas_conocidas'])) {
             $lineas = [];
-            foreach ($contexto['clientes_conocidos'] as $c) {
+            foreach ($contexto['empresas_conocidas'] as $c) {
                 $lineas[] = "- RUC {$c['ruc']} → {$c['razon_social']}";
             }
-            $instruccionClientes = "\nREGLA ESPECIAL: estos son los clientes conocidos de este estudio. "
-                . "Si el RUC/nombre del cliente detectado en la imagen se parece mucho a uno de estos, "
+            $instruccionEmpresas = "\nREGLA ESPECIAL: estas son las empresas conocidas de este estudio. "
+                . "Si el RUC/nombre detectado en la imagen se parece mucho a uno de estos, "
                 . "corregilo al valor exacto de la lista. No inventes uno que no esté acá si no hay parecido real.\n"
                 . implode("\n", $lineas) . "\n";
         }
@@ -95,7 +95,7 @@ class OpenAiExtractor implements ExtractorFacturaInterface
               impresión distinta (letra manuscrita, tinta o tipografía distinta en partes del documento).
             - identificador: RUC del proveedor CON dígito verificador, formato numero-dv.
             - montos (gravado_10, gravado_5, exento, total): enteros sin puntos ni comas.
-            {$instruccionClientes}
+            {$instruccionEmpresas}
             Campos a extraer: identificador, razon_social, fecha_emision, periodo, timbrado, numero_comprobante,
             cliente_ruc, cliente_razon_social, gravado_10, gravado_5, exento, total, condicion_venta, medio_generacion.
             PROMPT;

@@ -28,7 +28,7 @@
 <div class="card" style="max-width:520px;margin-top:20px;">
     <p class="auth-eyebrow">Paso 2 — usar</p>
     <p style="font-size:14px;color:var(--ink-soft);">
-        Ya vinculado, en el chat: <code>/ruc 1234567-8</code> para elegir el cliente, elegís el libro, y le mandás la foto de la factura.
+        Ya vinculado, en el chat: <code>/ruc 1234567-8</code> para elegir la empresa, elegís el libro, y le mandás la foto de la factura.
     </p>
 </div>
 

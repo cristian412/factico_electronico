@@ -10,7 +10,7 @@ class ImputacionContable extends TenantModel
     protected $returnType       = 'array';
     protected $allowedFields    = [
         'contador_id',
-        'cliente_id',
+        'empresa_id',
         'tipo_registro',
         'categoria_id',
         'cuenta_id',
@@ -23,9 +23,9 @@ class ImputacionContable extends TenantModel
 
     protected $beforeInsert = ['setTenantOnInsert'];
 
-    public function paraCliente(int $clienteId): array
+    public function paraEmpresa(int $empresaId): array
     {
-        return $this->where('cliente_id', $clienteId)->orderBy('tipo_registro')->findAll();
+        return $this->where('empresa_id', $empresaId)->orderBy('tipo_registro')->findAll();
     }
 
     /**
@@ -33,10 +33,10 @@ class ImputacionContable extends TenantModel
      * imputación de esa categoría puntual y, si no hay, la que quedó
      * marcada como default (categoria_id null) para el tipo_registro.
      */
-    public function resolverCuenta(int $clienteId, string $tipoRegistro, ?int $categoriaId): ?int
+    public function resolverCuenta(int $empresaId, string $tipoRegistro, ?int $categoriaId): ?int
     {
         if ($categoriaId !== null) {
-            $especifica = $this->where('cliente_id', $clienteId)
+            $especifica = $this->where('empresa_id', $empresaId)
                 ->where('tipo_registro', $tipoRegistro)
                 ->where('categoria_id', $categoriaId)
                 ->first();
@@ -46,7 +46,7 @@ class ImputacionContable extends TenantModel
             }
         }
 
-        $porDefecto = $this->where('cliente_id', $clienteId)
+        $porDefecto = $this->where('empresa_id', $empresaId)
             ->where('tipo_registro', $tipoRegistro)
             ->where('categoria_id', null)
             ->first();

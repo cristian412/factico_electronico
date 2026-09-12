@@ -5,7 +5,7 @@ namespace Tests\Database;
 use App\Libraries\Contabilidad\AsientoGenerador;
 use App\Libraries\TenantContext;
 use App\Models\AsientoDetalle;
-use App\Models\Cliente;
+use App\Models\Empresa;
 use App\Models\Comprobante;
 use App\Models\ConfiguracionContable;
 use App\Models\Contador;
@@ -23,7 +23,7 @@ final class AsientoGeneradorTest extends CIUnitTestCase
     protected $namespace = 'App';
     protected $refresh   = true;
 
-    private int $clienteId;
+    private int $empresaId;
     private int $tipoComprobanteId;
     private int $cuentaGastoId;
     private int $cuentaProveedoresId;
@@ -42,7 +42,7 @@ final class AsientoGeneradorTest extends CIUnitTestCase
         $contadorId = model(Contador::class)->insert(['razon_social' => 'Estudio', 'email_contacto' => 'a@test.local', 'plan_id' => $planId, 'estado' => 'activo'], true);
         TenantContext::set($contadorId);
 
-        $this->clienteId           = model(Cliente::class)->insert(['contador_id' => $contadorId, 'razon_social' => 'Cliente'], true);
+        $this->empresaId           = model(Empresa::class)->insert(['contador_id' => $contadorId, 'razon_social' => 'Empresa'], true);
         $this->tipoComprobanteId   = model(TipoComprobante::class)->insert(['nombre' => 'FACTURA'], true);
         $this->cuentaGastoId       = $this->cuenta('521', 'Gastos de Administración', 'deudora');
         $this->cuentaProveedoresId = $this->cuenta('2111', 'Proveedores', 'acreedora');
@@ -55,13 +55,13 @@ final class AsientoGeneradorTest extends CIUnitTestCase
 
     private function cuenta(string $codigo, string $nombre, string $naturaleza): int
     {
-        return model(CuentaContable::class)->insert(['cliente_id' => $this->clienteId, 'codigo' => $codigo, 'nombre' => $nombre, 'naturaleza' => $naturaleza], true);
+        return model(CuentaContable::class)->insert(['empresa_id' => $this->empresaId, 'codigo' => $codigo, 'nombre' => $nombre, 'naturaleza' => $naturaleza], true);
     }
 
     private function comprobante(array $overrides = []): array
     {
         $id = model(Comprobante::class)->insert(array_merge([
-            'cliente_id'          => $this->clienteId,
+            'empresa_id'          => $this->empresaId,
             'tipo_comprobante_id' => $this->tipoComprobanteId,
             'tipo_registro'       => 'compras',
             'identificador'       => '80099999-1',
@@ -87,12 +87,12 @@ final class AsientoGeneradorTest extends CIUnitTestCase
 
     public function testGeneraUnAsientoBalanceadoParaUnaCompraACredito(): void
     {
-        model(ConfiguracionContable::class)->guardarParaCliente($this->clienteId, [
+        model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, [
             'cuenta_proveedores_id'    => $this->cuentaProveedoresId,
             'cuenta_iva_credito_10_id' => $this->cuentaIvaCredito10Id,
         ]);
         model(ImputacionContable::class)->insert([
-            'cliente_id' => $this->clienteId, 'tipo_registro' => 'compras', 'categoria_id' => null, 'cuenta_id' => $this->cuentaGastoId,
+            'empresa_id' => $this->empresaId, 'tipo_registro' => 'compras', 'categoria_id' => null, 'cuenta_id' => $this->cuentaGastoId,
         ]);
 
         // 110.000 con IVA 10% "por dentro": iva = 110000/11 = 10000, neto = 100000
@@ -121,12 +121,12 @@ final class AsientoGeneradorTest extends CIUnitTestCase
 
     public function testGeneraUnAsientoParaUnaVentaAlContado(): void
     {
-        model(ConfiguracionContable::class)->guardarParaCliente($this->clienteId, [
+        model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, [
             'cuenta_caja_id'          => $this->cuentaCajaId,
             'cuenta_iva_debito_10_id' => $this->cuentaIvaDebito10Id,
         ]);
         model(ImputacionContable::class)->insert([
-            'cliente_id' => $this->clienteId, 'tipo_registro' => 'ventas', 'categoria_id' => null, 'cuenta_id' => $this->cuentaVentasId,
+            'empresa_id' => $this->empresaId, 'tipo_registro' => 'ventas', 'categoria_id' => null, 'cuenta_id' => $this->cuentaVentasId,
         ]);
 
         $comprobante = $this->comprobante(['tipo_registro' => 'ventas', 'condicion_venta' => 'contado', 'gravado_10' => 55000]);
@@ -145,7 +145,7 @@ final class AsientoGeneradorTest extends CIUnitTestCase
 
     public function testFallaSiNoHayImputacionParaLaCategoria(): void
     {
-        model(ConfiguracionContable::class)->guardarParaCliente($this->clienteId, ['cuenta_proveedores_id' => $this->cuentaProveedoresId]);
+        model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, ['cuenta_proveedores_id' => $this->cuentaProveedoresId]);
 
         $comprobante = $this->comprobante();
         $resultado   = (new AsientoGenerador())->generarDesdeComprobante($comprobante);
@@ -154,14 +154,14 @@ final class AsientoGeneradorTest extends CIUnitTestCase
         $this->assertStringContainsString('imputación', $resultado['motivo']);
     }
 
-    public function testLosNumerosDeAsientoSonCorrelativosPorCliente(): void
+    public function testLosNumerosDeAsientoSonCorrelativosPorEmpresa(): void
     {
-        model(ConfiguracionContable::class)->guardarParaCliente($this->clienteId, [
+        model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, [
             'cuenta_proveedores_id' => $this->cuentaProveedoresId,
             'cuenta_iva_credito_10_id' => $this->cuentaIvaCredito10Id,
         ]);
         model(ImputacionContable::class)->insert([
-            'cliente_id' => $this->clienteId, 'tipo_registro' => 'compras', 'categoria_id' => null, 'cuenta_id' => $this->cuentaGastoId,
+            'empresa_id' => $this->empresaId, 'tipo_registro' => 'compras', 'categoria_id' => null, 'cuenta_id' => $this->cuentaGastoId,
         ]);
 
         $generador = new AsientoGenerador();

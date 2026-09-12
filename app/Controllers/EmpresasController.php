@@ -3,14 +3,14 @@
 namespace App\Controllers;
 
 use App\Controllers\Crud\CrudController;
-use App\Models\Cliente;
+use App\Models\Empresa;
 
-class ClientesController extends CrudController
+class EmpresasController extends CrudController
 {
-    protected string $modelClass    = Cliente::class;
-    protected string $ruta          = 'clientes';
-    protected string $titulo        = 'Clientes';
-    protected string $tituloSingular = 'Cliente';
+    protected string $modelClass    = Empresa::class;
+    protected string $ruta          = 'empresas';
+    protected string $titulo        = 'Empresas';
+    protected string $tituloSingular = 'Empresa';
 
     protected array $campos = [
         'razon_social' => [

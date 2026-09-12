@@ -10,7 +10,7 @@
     <nav class="app-nav">
         <a href="<?= site_url('/') ?>" class="brand" style="text-decoration:none;color:inherit;">FACTICO</a>
         <div class="who">
-            <a href="<?= site_url('clientes') ?>">Clientes</a>
+            <a href="<?= site_url('empresas') ?>">Empresas</a>
             <a href="<?= site_url('comprobantes') ?>">Comprobantes</a>
             <a href="<?= site_url('documentos') ?>">Documentos</a>
             <a href="<?= site_url('cobros') ?>">Cobros</a>

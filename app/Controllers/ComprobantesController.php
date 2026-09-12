@@ -4,7 +4,7 @@ namespace App\Controllers;
 
 use App\Controllers\Crud\CrudController;
 use App\Models\CategoriaComprobante;
-use App\Models\Cliente;
+use App\Models\Empresa;
 use App\Models\Comprobante;
 use App\Models\FormaPago;
 use App\Models\TipoComprobante;
@@ -28,7 +28,7 @@ class ComprobantesController extends CrudController
     ];
 
     /**
-     * $campos usa closures en 'opciones' (para leer catálogos/clientes
+     * $campos usa closures en 'opciones' (para leer catálogos/empresas
      * reales al momento de mostrar el form), y una propiedad de clase no
      * puede inicializarse con una closure — PHP la trata como expresión
      * no-constante. Por eso se arma acá, no como valor por defecto.
@@ -38,15 +38,15 @@ class ComprobantesController extends CrudController
         parent::initController($request, $response, $logger);
 
         $this->campos = [
-            'cliente_id' => [
-                'label'      => 'Cliente',
+            'empresa_id' => [
+                'label'      => 'Empresa',
                 'tipo'       => 'select',
                 'requerido'  => true,
                 'reglas'     => 'required|is_natural_no_zero',
-                'perteneceA' => Cliente::class,
-                // dinámico: solo los clientes del tenant activo (Cliente es TenantModel)
+                'perteneceA' => Empresa::class,
+                // dinámico: solo las empresas del tenant activo (Empresa es TenantModel)
                 'opciones'   => static fn () => array_column(
-                    model(Cliente::class)->orderBy('razon_social')->findAll(),
+                    model(Empresa::class)->orderBy('razon_social')->findAll(),
                     'razon_social',
                     'id'
                 ),
@@ -160,12 +160,12 @@ class ComprobantesController extends CrudController
     {
         $comprobantes = model(Comprobante::class)->orderBy('fecha_emision', 'DESC')->findAll();
 
-        // el listado genérico no sabe resolver "cliente_id -> nombre del
-        // cliente" ni formatear guaraníes, así que se arma la fila a mostrar acá
-        $clientes = array_column(model(Cliente::class)->findAll(), 'razon_social', 'id');
+        // el listado genérico no sabe resolver "empresa_id -> nombre de la
+        // empresa" ni formatear guaraníes, así que se arma la fila a mostrar acá
+        $empresas = array_column(model(Empresa::class)->findAll(), 'razon_social', 'id');
 
         foreach ($comprobantes as &$fila) {
-            $fila['razon_social'] = ($clientes[$fila['cliente_id']] ?? '?') . ' — ' . $fila['razon_social'];
+            $fila['razon_social'] = ($empresas[$fila['empresa_id']] ?? '?') . ' — ' . $fila['razon_social'];
             $fila['total']        = number_format((float) $fila['total'], 0, ',', '.') . ' Gs.';
         }
 

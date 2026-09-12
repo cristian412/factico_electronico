@@ -9,7 +9,7 @@ class BotSesion extends Model
     protected $table         = 'bot_sesiones';
     protected $primaryKey    = 'id';
     protected $returnType    = 'array';
-    protected $allowedFields = ['chat_id', 'ruc_base', 'cliente_id', 'libro', 'borrador', 'editando'];
+    protected $allowedFields = ['chat_id', 'ruc_base', 'empresa_id', 'libro', 'borrador', 'editando'];
     protected $useTimestamps = true;
     protected $dateFormat    = 'datetime';
     protected $createdField  = ''; // la tabla no tiene created_at, solo updated_at

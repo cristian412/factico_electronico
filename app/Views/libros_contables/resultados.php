@@ -1,12 +1,12 @@
 <?= $this->include('layout/app_header') ?>
 
 <p class="auth-eyebrow">Estado de Resultados</p>
-<h1 style="margin-top:0;"><?= esc($cliente['razon_social']) ?></h1>
+<h1 style="margin-top:0;"><?= esc($empresa['razon_social']) ?></h1>
 <?= $this->include('libros_contables/_nav') ?>
 
 <?php if (empty($ingresos) && empty($egresos)) : ?>
     <div class="card" style="margin-top:16px;">
-        <p style="margin:0;">Todavía no hay movimientos de ingresos o egresos para este cliente.</p>
+        <p style="margin:0;">Todavía no hay movimientos de ingresos o egresos para esta empresa.</p>
     </div>
 <?php else : ?>
     <div class="card" style="margin-top:16px;max-width:560px;">
