@@ -3,7 +3,9 @@
 namespace App\Controllers;
 
 use App\Controllers\Crud\CrudController;
+use App\Models\CuentaContable;
 use App\Models\Empresa;
+use App\Models\FormaPago;
 use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -73,6 +75,17 @@ class EmpresasController extends CrudController
             'default_afecta_irp'        => ['label' => 'Afecta IRP (default)', 'tipo' => 'checkbox'],
             'default_moneda_extranjera' => ['label' => 'Moneda extranjera (default)', 'tipo' => 'checkbox'],
             'default_no_imputa'         => ['label' => 'No imputa (default)', 'tipo' => 'checkbox'],
+            // Forma de pago y cuentas de imputación por balde — mismo
+            // criterio: se predefinen acá, se pueden ajustar comprobante
+            // por comprobante igual. Las 'opciones' quedan vacías: esta
+            // vista es 100% hecha a mano (no usa scaffold_campos), las
+            // reales se resuelven y pasan aparte en editar() — acá solo
+            // hace falta 'perteneceA' para que la validación del guardado
+            // ande (ManejaCamposTrait).
+            'default_forma_pago_id'     => ['label' => 'Forma de pago (default)', 'tipo' => 'select', 'perteneceA' => FormaPago::class, 'reglas' => 'permit_empty|is_natural_no_zero'],
+            'default_cuenta_grav_10_id' => ['label' => 'Cuenta gravado 10% (default)', 'tipo' => 'select', 'perteneceA' => CuentaContable::class, 'reglas' => 'permit_empty|is_natural_no_zero'],
+            'default_cuenta_grav_5_id'  => ['label' => 'Cuenta gravado 5% (default)', 'tipo' => 'select', 'perteneceA' => CuentaContable::class, 'reglas' => 'permit_empty|is_natural_no_zero'],
+            'default_cuenta_exenta_id'  => ['label' => 'Cuenta exento (default)', 'tipo' => 'select', 'perteneceA' => CuentaContable::class, 'reglas' => 'permit_empty|is_natural_no_zero'],
             // Formato hex genérico, no restringido a la paleta curada: la
             // paleta sigue siendo el acceso rápido recomendado en el form,
             // pero ahora también se puede elegir cualquier color con el
@@ -116,13 +129,17 @@ class EmpresasController extends CrudController
     public function nuevo()
     {
         return view('empresas/form', [
-            'titulo'        => 'Nueva empresa',
-            'activeNav'     => 'empresas',
-            'campos'        => $this->camposResueltos(),
-            'valores'       => [],
-            'accion'        => site_url('empresas'),
-            'paleta'        => empresa_paleta(),
-            'paletaSidebar' => fondo_sidebar_paleta(),
+            'titulo'           => 'Nueva empresa',
+            'activeNav'        => 'empresas',
+            'campos'           => $this->camposResueltos(),
+            'valores'          => [],
+            'accion'           => site_url('empresas'),
+            'paleta'           => empresa_paleta(),
+            'paletaSidebar'    => fondo_sidebar_paleta(),
+            'formasPago'       => model(FormaPago::class)->paraSelect(),
+            // sin plan de cuentas todavía (recién se carga después de
+            // crear la empresa) — la vista oculta esa parte si viene vacío.
+            'cuentasContables' => [],
         ]);
     }
 
@@ -149,14 +166,20 @@ class EmpresasController extends CrudController
         }
 
         return view('empresas/form', [
-            'titulo'        => 'Configuración · ' . $fila['razon_social'],
-            'activeNav'     => 'config-empresa',
-            'empresaActiva' => $fila,
-            'campos'        => $this->camposResueltos(),
-            'valores'       => $fila,
-            'accion'        => site_url('empresas/' . $id),
-            'paleta'        => empresa_paleta(),
-            'paletaSidebar' => fondo_sidebar_paleta(),
+            'titulo'              => 'Configuración · ' . $fila['razon_social'],
+            'activeNav'           => 'config-empresa',
+            'empresaActiva'       => $fila,
+            'campos'              => $this->camposResueltos(),
+            'valores'             => $fila,
+            'accion'              => site_url('empresas/' . $id),
+            'paleta'              => empresa_paleta(),
+            'paletaSidebar'       => fondo_sidebar_paleta(),
+            // hecho a mano acá (no vía 'opciones' de $campos) porque
+            // empresas/form.php es una vista custom, no scaffold_campos —
+            // y solo tiene sentido con un id de empresa ya conocido (el
+            // plan de cuentas es por empresa; nuevo() no tiene uno todavía).
+            'formasPago'          => model(FormaPago::class)->paraSelect(),
+            'cuentasContables'    => model(CuentaContable::class)->paraSelect((int) $id),
         ]);
     }
 

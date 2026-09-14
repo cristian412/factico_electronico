@@ -69,9 +69,13 @@ class CargaComprobantesController extends BaseController
      * al último (estado) con Tab/Enter se guarda y se abre un
      * comprobante nuevo en blanco (ver cargar.php).
      */
+    // categoria_id deliberadamente afuera — Cristian pidió ocultarla por
+    // ahora ("no me convence del todo"). El campo/columna siguen
+    // existiendo (AsientoGenerador todavía la usa como fallback si no
+    // hay cuenta elegida a mano), solo no se muestra ni se completa acá.
     private const ORDEN_ENTRADA = [
         'identificador', 'razon_social', 'fecha_emision', 'periodo', 'timbrado', 'numero_comprobante',
-        'condicion_venta', 'forma_pago_id', 'categoria_id',
+        'condicion_venta', 'forma_pago_id',
         'gravado_10', 'cuenta_grav_10_id', 'gravado_5', 'cuenta_grav_5_id', 'exento', 'cuenta_exenta_id',
         'afecta_iva', 'afecta_ire', 'afecta_irp', 'moneda_extranjera', 'no_imputa', 'estado',
     ];
@@ -108,22 +112,30 @@ class CargaComprobantesController extends BaseController
         $this->campos = CamposComprobante::definicion($empresa['id']);
 
         $valores = [
-            'empresa_id'                => $empresa['id'],
-            'default_afecta_iva'        => $empresa['default_afecta_iva'],
-            'default_afecta_ire'        => $empresa['default_afecta_ire'],
-            'default_afecta_irp'        => $empresa['default_afecta_irp'],
-            'default_moneda_extranjera' => $empresa['default_moneda_extranjera'],
-            'default_no_imputa'         => $empresa['default_no_imputa'],
+            'empresa_id'                 => $empresa['id'],
+            'default_afecta_iva'         => $empresa['default_afecta_iva'],
+            'default_afecta_ire'         => $empresa['default_afecta_ire'],
+            'default_afecta_irp'         => $empresa['default_afecta_irp'],
+            'default_moneda_extranjera'  => $empresa['default_moneda_extranjera'],
+            'default_no_imputa'          => $empresa['default_no_imputa'],
+            'default_forma_pago_id'      => $empresa['default_forma_pago_id'],
+            'default_cuenta_grav_10_id'  => $empresa['default_cuenta_grav_10_id'],
+            'default_cuenta_grav_5_id'   => $empresa['default_cuenta_grav_5_id'],
+            'default_cuenta_exenta_id'   => $empresa['default_cuenta_exenta_id'],
         ] + $this->valoresDeUltimoComprobante($empresa['id']);
 
-        // los checkboxes de Comprobante se llaman afecta_iva/... (no
-        // default_afecta_iva/...) — scaffold_campos() los busca por el
+        // los campos de Comprobante se llaman afecta_iva/forma_pago_id/...
+        // (no default_afecta_iva/...) — scaffold_campos() los busca por el
         // nombre real del campo en $valores.
         $valores['afecta_iva']         = $valores['default_afecta_iva'];
         $valores['afecta_ire']         = $valores['default_afecta_ire'];
         $valores['afecta_irp']         = $valores['default_afecta_irp'];
         $valores['moneda_extranjera']  = $valores['default_moneda_extranjera'];
         $valores['no_imputa']          = $valores['default_no_imputa'];
+        $valores['forma_pago_id']      = $valores['default_forma_pago_id'];
+        $valores['cuenta_grav_10_id']  = $valores['default_cuenta_grav_10_id'];
+        $valores['cuenta_grav_5_id']   = $valores['default_cuenta_grav_5_id'];
+        $valores['cuenta_exenta_id']   = $valores['default_cuenta_exenta_id'];
 
         $campos = $this->camposResueltos();
 

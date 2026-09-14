@@ -11,7 +11,7 @@
 <form id="form-comprobante" action="<?= esc($accion) ?>" method="post" enctype="multipart/form-data">
   <?= csrf_field() ?>
   <?php if ($modoRapido) : ?>
-    <input type="hidden" name="empresa_id" value="<?= esc($valores['empresa_id'], 'attr') ?>">
+    <input type="hidden" id="campo_empresa_id" name="empresa_id" value="<?= esc($valores['empresa_id'], 'attr') ?>">
   <?php endif; ?>
   <div class="carga-grid <?= $modoRapido ? 'carga-grid-sin-titulo' : '' ?>">
 
@@ -98,16 +98,23 @@
 (function () {
   const modoRapido     = <?= $modoRapido ? 'true' : 'false' ?>;
   const ordenEntrada    = <?= $modoRapido ? json_encode($ordenEntrada) : '[]' ?>;
-  // defaults de checkbox de la ficha de la empresa (Afecta IVA/IRE/IRP,
-  // Moneda extranjera, No imputa) — limpiarEntrada() los vuelve a
-  // aplicar en cada comprobante nuevo, no solo en la primera carga de
-  // la página, si no cada comprobante siguiente perdía el default.
+  // defaults de la ficha de la empresa (checkboxes Afecta IVA/IRE/IRP/
+  // Moneda extranjera/No imputa + forma de pago + cuentas de imputación
+  // por balde) — limpiarEntrada() los vuelve a aplicar en CADA
+  // comprobante nuevo, no solo en la primera carga de la página, si no
+  // cada comprobante siguiente perdía el default.
   const defaultsCheckbox = <?= $modoRapido ? json_encode([
       'afecta_iva'        => (bool) ($valores['afecta_iva'] ?? false),
       'afecta_ire'        => (bool) ($valores['afecta_ire'] ?? false),
       'afecta_irp'        => (bool) ($valores['afecta_irp'] ?? false),
       'moneda_extranjera' => (bool) ($valores['moneda_extranjera'] ?? false),
       'no_imputa'         => (bool) ($valores['no_imputa'] ?? false),
+  ]) : '{}' ?>;
+  const defaultsSelect = <?= $modoRapido ? json_encode([
+      'forma_pago_id'     => $valores['forma_pago_id'] ?: '',
+      'cuenta_grav_10_id' => $valores['cuenta_grav_10_id'] ?: '',
+      'cuenta_grav_5_id'  => $valores['cuenta_grav_5_id'] ?: '',
+      'cuenta_exenta_id'  => $valores['cuenta_exenta_id'] ?: '',
   ]) : '{}' ?>;
   const form            = document.getElementById('form-comprobante');
   const $ = (id) => document.getElementById('campo_' + id);
@@ -397,7 +404,16 @@
 
   function elementoDe(nombre) {
     const el = $(nombre);
-    return el || null;
+    if (! el) return null;
+    // un campo datalist (ver scaffold_helper) es un <input type=hidden>
+    // por debajo — no es foqueable, hay que pararse en su compañero de
+    // texto visible (bug real: categoría, cuando estaba en el loop,
+    // dejaba el Enter sin efecto porque .focus() en un hidden no hace nada).
+    if (el.type === 'hidden') {
+      const texto = document.getElementById(el.id + '_texto');
+      if (texto) return texto;
+    }
+    return el;
   }
 
   $('identificador').focus();
@@ -433,16 +449,25 @@
 
   function limpiarEntrada() {
     ordenEntrada.forEach((nombre) => {
-      const el = elementoDe(nombre);
+      // ojo: acá va $(nombre) crudo, no elementoDe() — elementoDe()
+      // resuelve al compañero de TEXTO visible de un datalist, y lo que
+      // hay que limpiar/restaurar es el campo real que se postea.
+      const el = $(nombre);
       if (! el) return;
+
       if (el.type === 'checkbox') {
         el.checked = defaultsCheckbox[nombre] ?? false;
+      } else if (el.tagName === 'SELECT' || nombre in defaultsSelect) {
+        // forma de pago y cuentas de imputación: vuelven al default de
+        // la empresa en cada comprobante nuevo, igual que los checkboxes
+        // de arriba — si no, el segundo comprobante de la carga rápida
+        // ya no tenía la cuenta precargada.
+        el.value = defaultsSelect[nombre] ?? '';
       } else {
         el.value = '';
-        // datalist (ej. categoría): el input hidden es el que se limpia
-        // arriba, pero el <input> de texto visible (el que busca) es un
-        // elemento aparte — sin esto quedaba mostrando el nombre viejo
-        // con el id ya vacío por debajo.
+        // datalist (ej. categoría, si algún día vuelve al loop): el
+        // <input> de texto visible (el que busca) es un elemento aparte
+        // del hidden que se limpió arriba.
         const texto = document.getElementById(el.id + '_texto');
         if (texto) texto.value = '';
       }

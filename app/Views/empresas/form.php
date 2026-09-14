@@ -118,6 +118,46 @@ $imagenSidebarUrl = $esNueva ? null : empresa_imagen_sidebar_url($valores);
           <input type="checkbox" id="campo_default_no_imputa" name="default_no_imputa" value="1" <?= $vc('default_no_imputa') ?>>
           <label for="campo_default_no_imputa" style="margin:0">No imputa</label>
         </div>
+        <div class="field">
+          <label for="campo_default_forma_pago_id">Forma de pago</label>
+          <select id="campo_default_forma_pago_id" name="default_forma_pago_id">
+            <option value="">Sin default</option>
+            <?php foreach ($formasPago as $valor => $texto) : ?>
+              <option value="<?= esc((string) $valor, 'attr') ?>" <?= $v('default_forma_pago_id') == $valor ? 'selected' : '' ?>><?= esc($texto) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <?php if (! empty($cuentasContables)) : ?>
+          <div class="field">
+            <label for="campo_default_cuenta_grav_10_id">Cuenta gravado 10%</label>
+            <select id="campo_default_cuenta_grav_10_id" name="default_cuenta_grav_10_id">
+              <option value="">Sin default</option>
+              <?php foreach ($cuentasContables as $valor => $texto) : ?>
+                <option value="<?= esc((string) $valor, 'attr') ?>" <?= $v('default_cuenta_grav_10_id') == $valor ? 'selected' : '' ?>><?= esc($texto) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <div class="field">
+            <label for="campo_default_cuenta_grav_5_id">Cuenta gravado 5%</label>
+            <select id="campo_default_cuenta_grav_5_id" name="default_cuenta_grav_5_id">
+              <option value="">Sin default</option>
+              <?php foreach ($cuentasContables as $valor => $texto) : ?>
+                <option value="<?= esc((string) $valor, 'attr') ?>" <?= $v('default_cuenta_grav_5_id') == $valor ? 'selected' : '' ?>><?= esc($texto) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <div class="field">
+            <label for="campo_default_cuenta_exenta_id">Cuenta exento</label>
+            <select id="campo_default_cuenta_exenta_id" name="default_cuenta_exenta_id">
+              <option value="">Sin default</option>
+              <?php foreach ($cuentasContables as $valor => $texto) : ?>
+                <option value="<?= esc((string) $valor, 'attr') ?>" <?= $v('default_cuenta_exenta_id') == $valor ? 'selected' : '' ?>><?= esc($texto) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+        <?php else : ?>
+          <div class="field span-2"><p class="hint">Las cuentas de imputación por defecto (gravado 10%/5%/exento) se pueden elegir una vez que esta empresa tenga plan de cuentas cargado.</p></div>
+        <?php endif; ?>
         <div class="field span-2"><p class="hint">Se usan para precargar el formulario de "Cargar comprobante" — se pueden ajustar comprobante por comprobante igual.</p></div>
       </div>
     </div>
