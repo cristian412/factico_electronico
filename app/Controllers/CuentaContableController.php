@@ -60,9 +60,11 @@ class CuentaContableController extends BaseController
         $cuentas = model(CuentaContable::class)->paraEmpresa((int) $empresaId);
 
         return view('cuentas_contables/index', [
-            'titulo'  => 'Plan de cuentas',
-            'empresa' => $empresa,
-            'cuentas' => $cuentas,
+            'titulo'        => 'Plan de cuentas',
+            'activeNav'     => 'cuentas',
+            'empresa'       => $empresa,
+            'empresaActiva' => $empresa,
+            'cuentas'       => $cuentas,
         ]);
     }
 
@@ -83,11 +85,13 @@ class CuentaContableController extends BaseController
         $empresa = $this->empresaOFalla($empresaId);
 
         return view('cuentas_contables/form', [
-            'titulo'  => 'Nueva cuenta',
-            'empresa' => $empresa,
-            'campos'  => $this->campos,
-            'valores' => [],
-            'accion'  => site_url("empresas/{$empresaId}/cuentas"),
+            'titulo'        => 'Nueva cuenta',
+            'activeNav'     => 'cuentas',
+            'empresa'       => $empresa,
+            'empresaActiva' => $empresa,
+            'campos'        => $this->campos,
+            'valores'       => [],
+            'accion'        => site_url("empresas/{$empresaId}/cuentas"),
         ]);
     }
 
@@ -121,11 +125,13 @@ class CuentaContableController extends BaseController
         }
 
         return view('cuentas_contables/form', [
-            'titulo'  => 'Editar cuenta',
-            'empresa' => $empresa,
-            'campos'  => $this->campos,
-            'valores' => $cuenta,
-            'accion'  => site_url("empresas/{$empresaId}/cuentas/{$id}"),
+            'titulo'        => 'Editar cuenta',
+            'activeNav'     => 'cuentas',
+            'empresa'       => $empresa,
+            'empresaActiva' => $empresa,
+            'campos'        => $this->campos,
+            'valores'       => $cuenta,
+            'accion'        => site_url("empresas/{$empresaId}/cuentas/{$id}"),
         ]);
     }
 

@@ -2,6 +2,8 @@
 
 namespace App\Libraries\Bot;
 
+use App\Models\Empresa;
+
 /**
  * Lo que el webhook (confirmar/editar en el mismo request) y el
  * worker de la cola (después de procesar una foto) necesitan armar
@@ -70,5 +72,39 @@ class ResumenComprobante
         }
 
         return trim($plantilla);
+    }
+
+    /**
+     * dd/mm/yyyy (formato que pide el prompt de OpenAiExtractor) -> Y-m-d
+     * (formato que espera Comprobante/el <input type=date> del form web).
+     * Compartido entre el worker del bot (ProcesadorFoto) y el endpoint
+     * de OCR de la pantalla web (CargaComprobantesController) para no
+     * tener dos parsers de fecha que puedan divergir.
+     */
+    public static function aFechaMysql(string $ddmmyyyy): string
+    {
+        $partes = explode('/', $ddmmyyyy);
+
+        if (count($partes) !== 3) {
+            return date('Y-m-d');
+        }
+
+        return sprintf('%04d-%02d-%02d', (int) $partes[2], (int) $partes[1], (int) $partes[0]);
+    }
+
+    /**
+     * Las empresas del contador activo, en el formato que espera el
+     * `$contexto['empresas_conocidas']` de ExtractorFacturaInterface
+     * (ayuda a la IA a corregir un RUC mal leído). Usado tanto por el
+     * bot como por el botón "Aplicar OCR" de la pantalla web.
+     *
+     * @return list<array{ruc: string, razon_social: string}>
+     */
+    public static function empresasConocidas(): array
+    {
+        return array_map(
+            static fn (array $c) => ['ruc' => $c['ruc'] . '-' . $c['dv'], 'razon_social' => $c['razon_social']],
+            model(Empresa::class)->findAll()
+        );
     }
 }

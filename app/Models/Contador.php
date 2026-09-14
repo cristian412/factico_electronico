@@ -26,6 +26,11 @@ class Contador extends TenantModel
         'limite_clientes_override',
         'estado',
         'codigo_vinculacion',
+        'color',
+        'color_secundario',
+        'color_fondo_sidebar',
+        'opacidad_fondo_sidebar',
+        'imagen_fondo_sidebar',
     ];
 
     protected $useTimestamps = true;

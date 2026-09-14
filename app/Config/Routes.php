@@ -18,15 +18,26 @@ $routes->group('empresas', ['filter' => 'auth'], static function ($routes) {
     $routes->get('(:num)/editar', 'EmpresasController::editar/$1');
     $routes->post('(:num)', 'EmpresasController::actualizar/$1');
     $routes->post('(:num)/eliminar', 'EmpresasController::eliminar/$1');
+    $routes->get('(:num)/logo', 'EmpresasController::logo/$1');
+    $routes->get('(:num)/fondo-sidebar', 'EmpresasController::fondoSidebar/$1');
 });
 
+// El alta/edición (con foto, OCR y validación SET) vive en
+// CargaComprobantesController, no en ComprobantesController — ver el
+// docblock de esa clase. Índice y baja siguen siendo CRUD genérico.
 $routes->group('comprobantes', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'ComprobantesController::index');
-    $routes->get('nuevo', 'ComprobantesController::nuevo');
-    $routes->post('/', 'ComprobantesController::crear');
-    $routes->get('(:num)/editar', 'ComprobantesController::editar/$1');
-    $routes->post('(:num)', 'ComprobantesController::actualizar/$1');
     $routes->post('(:num)/eliminar', 'ComprobantesController::eliminar/$1');
+
+    $routes->get('nuevo', 'CargaComprobantesController::nuevo');
+    $routes->post('/', 'CargaComprobantesController::crear');
+    $routes->get('(:num)/editar', 'CargaComprobantesController::editar/$1');
+    $routes->post('(:num)', 'CargaComprobantesController::actualizar/$1');
+    $routes->get('(:num)/foto', 'CargaComprobantesController::foto/$1');
+    $routes->post('ocr', 'CargaComprobantesController::ocr');
+    $routes->get('consultar-identificador/(:segment)', 'CargaComprobantesController::identificador/$1');
+    $routes->get('validar-timbrado', 'CargaComprobantesController::validarTimbrado');
+    $routes->get('siguiente-numero', 'CargaComprobantesController::siguienteNumero');
 });
 
 $routes->group('documentos', ['filter' => 'auth'], static function ($routes) {
@@ -47,6 +58,15 @@ $routes->group('empresas/(:num)/cuentas', ['filter' => 'auth'], static function 
     $routes->get('(:num)/editar', 'CuentaContableController::editar/$1/$2');
     $routes->post('(:num)', 'CuentaContableController::actualizar/$1/$2');
     $routes->post('(:num)/eliminar', 'CuentaContableController::eliminar/$1/$2');
+});
+
+$routes->group('empresas/(:num)/timbrados', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'EmpresaTimbradosController::index/$1');
+    $routes->get('nuevo', 'EmpresaTimbradosController::nuevo/$1');
+    $routes->post('/', 'EmpresaTimbradosController::crear/$1');
+    $routes->get('(:num)/editar', 'EmpresaTimbradosController::editar/$1/$2');
+    $routes->post('(:num)', 'EmpresaTimbradosController::actualizar/$1/$2');
+    $routes->post('(:num)/eliminar', 'EmpresaTimbradosController::eliminar/$1/$2');
 });
 
 $routes->group('empresas/(:num)/configuracion-contable', ['filter' => 'auth'], static function ($routes) {
@@ -78,4 +98,10 @@ $routes->post('bot-telegram/webhook', 'BotTelegramController::webhook');
 $routes->group('integraciones', ['filter' => 'auth'], static function ($routes) {
     $routes->get('telegram', 'IntegracionesController::telegram');
     $routes->post('telegram/generar-codigo', 'IntegracionesController::generarCodigo');
+});
+
+$routes->group('estudio', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('apariencia', 'EstudioController::apariencia');
+    $routes->post('apariencia', 'EstudioController::guardarApariencia');
+    $routes->get('fondo-sidebar', 'EstudioController::fondoSidebar');
 });

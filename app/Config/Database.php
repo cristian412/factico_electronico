@@ -51,6 +51,41 @@ class Database extends Config
         ],
     ];
 
+    /**
+     * Conexión de solo lectura a `factico_legacy` — hoy solo se usa para
+     * el padrón de RUC (`ruc.sql`, importado por fuera de las migraciones:
+     * es un dump de ~150MB, no algo para versionar ni cargar por spark).
+     * Mismo host/usuario que `default` (misma instancia MariaDB), otra
+     * base — ver App\Models\RucPadron. Los valores reales vienen de
+     * `.env` (`database.legacy.*`), igual que en `default`.
+     */
+    public array $legacy = [
+        'DSN'          => '',
+        'hostname'     => 'localhost',
+        'username'     => '',
+        'password'     => '',
+        'database'     => 'factico_legacy',
+        'DBDriver'     => 'MySQLi',
+        'DBPrefix'     => '',
+        'pConnect'     => false,
+        'DBDebug'      => true,
+        'charset'      => 'utf8mb4',
+        'DBCollat'     => 'utf8mb4_general_ci',
+        'swapPre'      => '',
+        'encrypt'      => false,
+        'compress'     => false,
+        'strictOn'     => false,
+        'failover'     => [],
+        'port'         => 3306,
+        'numberNative' => false,
+        'foundRows'    => false,
+        'dateFormat'   => [
+            'date'     => 'Y-m-d',
+            'datetime' => 'Y-m-d H:i:s',
+            'time'     => 'H:i:s',
+        ],
+    ];
+
     //    /**
     //     * Sample database connection for SQLite3.
     //     *

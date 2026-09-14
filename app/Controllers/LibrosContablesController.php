@@ -48,10 +48,12 @@ class LibrosContablesController extends BaseController
         }
 
         return view('libros_contables/diario', [
-            'titulo'   => 'Libro Diario',
-            'empresa'  => $empresa,
-            'asientos' => $asientos,
-            'cuentas'  => $cuentas,
+            'titulo'        => 'Libro Diario',
+            'activeNav'     => 'diario',
+            'empresa'       => $empresa,
+            'empresaActiva' => $empresa,
+            'asientos'      => $asientos,
+            'cuentas'       => $cuentas,
         ]);
     }
 
@@ -92,9 +94,11 @@ class LibrosContablesController extends BaseController
         $porCuenta = array_filter($porCuenta, static fn (array $c) => ! empty($c['movimientos']));
 
         return view('libros_contables/mayor', [
-            'titulo'    => 'Libro Mayor',
-            'empresa'   => $empresa,
-            'porCuenta' => $porCuenta,
+            'titulo'        => 'Libro Mayor',
+            'activeNav'     => 'mayor',
+            'empresa'       => $empresa,
+            'empresaActiva' => $empresa,
+            'porCuenta'     => $porCuenta,
         ]);
     }
 
@@ -104,9 +108,11 @@ class LibrosContablesController extends BaseController
         $filas   = $this->sumasYSaldos((int) $empresaId);
 
         return view('libros_contables/balance', [
-            'titulo'  => 'Balance de Sumas y Saldos',
-            'empresa' => $empresa,
-            'filas'   => $filas,
+            'titulo'        => 'Balance de Sumas y Saldos',
+            'activeNav'     => 'balance',
+            'empresa'       => $empresa,
+            'empresaActiva' => $empresa,
+            'filas'         => $filas,
         ]);
     }
 
@@ -134,7 +140,9 @@ class LibrosContablesController extends BaseController
 
         return view('libros_contables/resultados', [
             'titulo'        => 'Estado de Resultados',
+            'activeNav'     => 'resultados',
             'empresa'       => $empresa,
+            'empresaActiva' => $empresa,
             'ingresos'      => $ingresos,
             'egresos'       => $egresos,
             'totalIngresos' => $totalIngresos,

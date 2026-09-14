@@ -41,6 +41,21 @@ if (! function_exists('scaffold_campos')) {
                 $valores[$nombre] = old($nombre);
             }
 
+            // 'checkbox' se envuelve distinto (casilla + label en una fila,
+            // ver .field-checkbox en app.src.css) — el resto usa el layout
+            // label-arriba/input-abajo común a todo el sistema.
+            $claseCampo = $tipo === 'checkbox' ? 'field field-checkbox' : 'field';
+            $html      .= "<div class=\"{$claseCampo}\">";
+
+            if ($tipo === 'checkbox') {
+                $checked = ! empty($valores[$nombre]) ? 'checked' : '';
+                $html   .= "<input type=\"checkbox\" id=\"{$id}\" name=\"{$nombre}\" value=\"1\" {$checked}>";
+                $html   .= "<label for=\"{$id}\" style=\"margin:0\">{$label}</label>";
+                $html   .= '</div>';
+
+                continue;
+            }
+
             $html .= "<label for=\"{$id}\">{$label}</label>";
 
             if ($tipo === 'select') {
@@ -52,9 +67,26 @@ if (! function_exists('scaffold_campos')) {
                     $html  .= '<option value="' . esc((string) $valor, 'attr') . "\" {$sel}>" . esc((string) $texto) . '</option>';
                 }
                 $html .= '</select>';
-            } elseif ($tipo === 'checkbox') {
-                $checked = ! empty($valores[$nombre]) ? 'checked' : '';
-                $html   .= "<input type=\"checkbox\" id=\"{$id}\" name=\"{$nombre}\" value=\"1\" {$checked}>";
+            } elseif ($tipo === 'datalist') {
+                // Como un <select> pero buscable escribiendo — para catálogos
+                // largos (ej. ~150 categorías) donde scrollear un dropdown es
+                // lento. El <input> visible busca/muestra el NOMBRE; el value
+                // real (el id) vive en un <input type=hidden> con el
+                // `name` real del campo — un <datalist> nativo no separa
+                // "lo que se ve" de "lo que se guarda" como un <select> sí
+                // hace, así que hace falta este par. factico.wireDatalists()
+                // en app.js sincroniza los dos cuando se escribe/elige algo.
+                $opciones    = $def['opciones'] ?? [];
+                $actualId    = (string) ($valores[$nombre] ?? '');
+                $actualLabel = $opciones[$actualId] ?? '';
+                $listId      = $id . '_lista';
+                $html .= "<input type=\"text\" id=\"{$id}_texto\" list=\"{$listId}\" data-datalist-target=\"{$id}\" value=\"" . esc($actualLabel, 'attr') . '" autocomplete="off" placeholder="Buscar...">';
+                $html .= "<input type=\"hidden\" id=\"{$id}\" name=\"{$nombre}\" value=\"" . esc($actualId, 'attr') . '">';
+                $html .= "<datalist id=\"{$listId}\">";
+                foreach ($opciones as $valor => $texto) {
+                    $html .= '<option data-id="' . esc((string) $valor, 'attr') . '" value="' . esc((string) $texto, 'attr') . '"></option>';
+                }
+                $html .= '</datalist>';
             } elseif ($tipo === 'textarea') {
                 $valor = esc((string) ($valores[$nombre] ?? ''));
                 $html .= "<textarea id=\"{$id}\" name=\"{$nombre}\" {$req}>{$valor}</textarea>";
@@ -63,6 +95,12 @@ if (! function_exists('scaffold_campos')) {
                 $placeholder = isset($def['placeholder']) ? ' placeholder="' . esc($def['placeholder'], 'attr') . '"' : '';
                 $html       .= "<input type=\"{$tipo}\" id=\"{$id}\" name=\"{$nombre}\" value=\"{$valor}\"{$placeholder} {$req}>";
             }
+
+            if (! empty($def['hint'])) {
+                $html .= '<span class="hint">' . esc($def['hint']) . '</span>';
+            }
+
+            $html .= '</div>';
         }
 
         return $html;
@@ -78,8 +116,10 @@ if (! function_exists('scaffold_form')) {
     {
         $html  = '<form action="' . esc($accion) . '" method="post">';
         $html .= csrf_field();
+        $html .= '<div class="form-panel"><div class="field-grid">';
         $html .= scaffold_campos($campos, $valores);
-        $html .= '<div style="margin-top:22px;"><button type="submit">' . esc($submitLabel) . '</button></div>';
+        $html .= '</div></div>';
+        $html .= '<div class="form-actions"><button type="submit" class="btn btn-primary">' . esc($submitLabel) . '</button></div>';
         $html .= '</form>';
 
         return $html;
@@ -95,10 +135,10 @@ if (! function_exists('scaffold_tabla')) {
     function scaffold_tabla(array $columnas, array $filas, ?callable $filaUrl = null): string
     {
         if (empty($filas)) {
-            return '<div class="alert alert-error">No hay elementos para mostrar todavía.</div>';
+            return '<div class="empty-note"><b>Todavía no hay nada acá</b>Los elementos que cargues van a aparecer en esta lista.</div>';
         }
 
-        $html = '<div style="overflow-x:auto"><table class="tabla-scaffold"><thead><tr>';
+        $html = '<div class="table-wrap"><table class="tabla-scaffold"><thead><tr>';
         foreach ($columnas as $label) {
             $html .= '<th>' . esc($label) . '</th>';
         }

@@ -45,7 +45,7 @@ class ValidadorTimbrado
             'numero_timbrado'  => $datos['timbrado'] ?? '',
             'tipo_documento'   => 1,
             'numero_documento' => $datos['numero_comprobante'] ?? '',
-            'fecha_expedicion' => $datos['fecha_emision'] ?? '',
+            'fecha_expedicion' => $this->aFechaSet($datos['fecha_emision'] ?? ''),
             'medio_generacion' => $datos['medio_generacion_codigo'] ?? '',
         ]);
 
@@ -64,5 +64,21 @@ class ValidadorTimbrado
         $data = json_decode((string) $response->getBody(), true);
 
         return is_array($data) ? $data : ['estado' => 'ERROR', 'mensaje' => 'Respuesta SET inválida'];
+    }
+
+    /**
+     * La SET espera dd/mm/yyyy; todo el resto del sistema (Comprobante,
+     * el borrador del bot, el <input type=date> del form web) maneja
+     * Y-m-d. Bug real encontrado probando esta pantalla: antes se
+     * reenviaba Y-m-d tal cual y la SET respondía un error Oracle de
+     * formato ("ORA-01861") en vez de VALIDO/INVALIDO — pasaba
+     * desapercibido porque las pruebas de Fase 4 usaban datos
+     * fabricados que ya esperaban un rechazo.
+     */
+    private function aFechaSet(string $fechaMysql): string
+    {
+        $partes = explode('-', $fechaMysql);
+
+        return count($partes) === 3 ? "{$partes[2]}/{$partes[1]}/{$partes[0]}" : $fechaMysql;
     }
 }

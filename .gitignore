@@ -36,3 +36,7 @@ php_errors.log
 
 # Local dev DB data (docker volume mount)
 /docker/mariadb-data/
+node_modules/
+
+# Padrón de RUC (dump de ~150MB, se importa directo a MariaDB — no se versiona)
+/ruc.sql

@@ -62,7 +62,13 @@ class DocumentosController extends CrudController
 
     public function index()
     {
-        $documentos = model(Documento::class)->orderBy('periodo', 'DESC')->findAll();
+        $modelo = model(Documento::class)->orderBy('periodo', 'DESC');
+
+        if ($empresaId = $this->request->getGet('empresa_id')) {
+            $modelo->where('empresa_id', $empresaId);
+        }
+
+        $documentos = $modelo->findAll();
         $empresas   = array_column(model(Empresa::class)->findAll(), 'razon_social', 'id');
         $tipos      = model(TipoDocumento::class)->paraSelect();
 
@@ -72,22 +78,25 @@ class DocumentosController extends CrudController
         }
 
         return view('crud/index', [
-            'titulo'   => $this->titulo,
-            'ruta'     => $this->ruta,
-            'columnas' => $this->columnas,
-            'filas'    => $documentos,
+            'titulo'        => $this->titulo,
+            'activeNav'     => 'documentos',
+            'empresaActiva' => $empresaId ? model(Empresa::class)->find($empresaId) : null,
+            'ruta'          => $this->ruta,
+            'columnas'      => $this->columnas,
+            'filas'         => $documentos,
         ]);
     }
 
     public function nuevo()
     {
         return view('crud/form', [
-            'titulo'  => 'Nuevo documento',
-            'ruta'    => $this->ruta,
-            'campos'  => $this->camposResueltos(),
-            'valores' => [],
-            'accion'  => site_url($this->ruta),
-            'archivo' => true, // le dice a la vista que agregue el <input type="file">
+            'titulo'    => 'Nuevo documento',
+            'activeNav' => $this->ruta,
+            'ruta'      => $this->ruta,
+            'campos'    => $this->camposResueltos(),
+            'valores'   => [],
+            'accion'    => site_url($this->ruta),
+            'archivo'   => true, // le dice a la vista que agregue el <input type="file">
         ]);
     }
 
@@ -123,12 +132,13 @@ class DocumentosController extends CrudController
         }
 
         return view('crud/form', [
-            'titulo'  => 'Editar documento',
-            'ruta'    => $this->ruta,
-            'campos'  => $this->camposResueltos(),
-            'valores' => $fila,
-            'accion'  => site_url($this->ruta . '/' . $id),
-            'archivo' => true,
+            'titulo'    => 'Editar documento',
+            'activeNav' => $this->ruta,
+            'ruta'      => $this->ruta,
+            'campos'    => $this->camposResueltos(),
+            'valores'   => $fila,
+            'accion'    => site_url($this->ruta . '/' . $id),
+            'archivo'   => true,
         ]);
     }
 

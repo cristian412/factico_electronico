@@ -47,7 +47,9 @@ class ConfiguracionContableController extends BaseController
 
         return view('configuracion_contable/index', [
             'titulo'            => 'Configuración contable',
+            'activeNav'         => 'configuracion-contable',
             'empresa'           => $empresa,
+            'empresaActiva'     => $empresa,
             'campos'            => $campos,
             'valores'           => model(ConfiguracionContable::class)->paraEmpresa((int) $empresaId),
             'opcionesCuenta'    => $opcionesCuenta,

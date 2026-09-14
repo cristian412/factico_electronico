@@ -7,7 +7,6 @@ use App\Libraries\Ocr\OpenAiExtractor;
 use App\Libraries\Set\ValidadorTimbrado;
 use App\Libraries\Telegram\TelegramApi;
 use App\Models\BotSesion;
-use App\Models\Empresa;
 use App\Models\TipoComprobante;
 
 /**
@@ -75,12 +74,7 @@ class ProcesadorFoto
 
         $this->telegram->enviarMensaje($chatId, '🤖 Analizando con IA...');
 
-        $empresasConocidas = array_map(
-            static fn (array $c) => ['ruc' => $c['ruc'] . '-' . $c['dv'], 'razon_social' => $c['razon_social']],
-            model(Empresa::class)->findAll()
-        );
-
-        $datosIA = $this->extractor->extraer($rutaLocal, ['empresas_conocidas' => $empresasConocidas]);
+        $datosIA = $this->extractor->extraer($rutaLocal, ['empresas_conocidas' => ResumenComprobante::empresasConocidas()]);
         @unlink($rutaLocal);
 
         if (empty($datosIA) || isset($datosIA['error'])) {
@@ -115,7 +109,7 @@ class ProcesadorFoto
             'identificador_tipo'  => 'ruc',
             'identificador'       => $identificador,
             'razon_social'        => $razonSocial,
-            'fecha_emision'       => $this->aFechaMysql($datosIA['fecha_emision'] ?? ''),
+            'fecha_emision'       => ResumenComprobante::aFechaMysql($datosIA['fecha_emision'] ?? ''),
             'timbrado'            => $datosIA['timbrado'] ?? '',
             'numero_comprobante'  => $datosIA['numero_comprobante'] ?? '',
             'condicion_venta'     => $datosIA['condicion_venta'] ?? 'contado',
@@ -133,16 +127,5 @@ class ProcesadorFoto
         $tipo = model(TipoComprobante::class)->where('nombre', 'FACTURA')->first();
 
         return $tipo['id'] ?? 1;
-    }
-
-    private function aFechaMysql(string $ddmmyyyy): string
-    {
-        $partes = explode('/', $ddmmyyyy);
-
-        if (count($partes) !== 3) {
-            return date('Y-m-d');
-        }
-
-        return sprintf('%04d-%02d-%02d', (int) $partes[2], (int) $partes[1], (int) $partes[0]);
     }
 }

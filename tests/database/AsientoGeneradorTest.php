@@ -154,6 +154,46 @@ final class AsientoGeneradorTest extends CIUnitTestCase
         $this->assertStringContainsString('imputación', $resultado['motivo']);
     }
 
+    /**
+     * "Es una mercadería o un bien de uso" — el pedido explícito de
+     * Cristian: poder repartir un mismo comprobante entre dos cuentas
+     * distintas (una por balde de monto), sin depender de la categoría.
+     */
+    public function testUnaCuentaElegidaAManoPorBaldeGeneraLineasSeparadas(): void
+    {
+        model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, [
+            'cuenta_proveedores_id'    => $this->cuentaProveedoresId,
+            'cuenta_iva_credito_10_id' => $this->cuentaIvaCredito10Id,
+        ]);
+        // OJO: sin ninguna ImputacionContable configurada — la elección
+        // manual por balde tiene que alcanzar sola, sin categoría.
+        $cuentaMercaderia = $this->cuenta('511', 'Costo de Mercaderías', 'deudora');
+        $cuentaBienUso    = $this->cuenta('131', 'Bienes de Uso', 'deudora');
+
+        $comprobante = $this->comprobante([
+            'gravado_10'       => 110000, // -> neto 100.000 a Mercaderías
+            'exento'           => 50000,  // -> a Bienes de Uso
+            'cuenta_grav_10_id' => $cuentaMercaderia,
+            'cuenta_exenta_id'  => $cuentaBienUso,
+        ]);
+
+        $resultado = (new AsientoGenerador())->generarDesdeComprobante($comprobante);
+
+        $this->assertTrue($resultado['ok'], $resultado['motivo'] ?? '');
+
+        $detalles  = model(AsientoDetalle::class)->where('asiento_id', $resultado['asiento_id'])->findAll();
+        $porCuenta = array_column($detalles, null, 'cuenta_id');
+
+        $this->assertSame(100000, (int) $porCuenta[$cuentaMercaderia]['debe']);
+        $this->assertSame(50000, (int) $porCuenta[$cuentaBienUso]['debe']);
+        $this->assertSame(10000, (int) $porCuenta[$this->cuentaIvaCredito10Id]['debe']);
+        $this->assertSame(160000, (int) $porCuenta[$this->cuentaProveedoresId]['haber']);
+
+        $sumaDebe  = array_sum(array_column($detalles, 'debe'));
+        $sumaHaber = array_sum(array_column($detalles, 'haber'));
+        $this->assertSame($sumaDebe, $sumaHaber);
+    }
+
     public function testLosNumerosDeAsientoSonCorrelativosPorEmpresa(): void
     {
         model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, [

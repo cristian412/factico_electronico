@@ -63,6 +63,39 @@ final class ComprobanteModelTest extends CIUnitTestCase
         $this->assertSame('2026-03', $fila['periodo']);
     }
 
+    /**
+     * Bug real: gravado_10/gravado_5/exento son NOT NULL DEFAULT 0 en
+     * la base, pero ManejaCamposTrait manda null para un campo opcional
+     * vacío (fix para selects de FK nullable, ver su docblock) — sin
+     * normalizar acá, un formulario con "gravado_5"/"exento" en blanco
+     * reventaba el insert entero ("Column 'gravado_5' cannot be null").
+     */
+    public function testGravadosEnNullSeGuardanComoCeroNoComoNull(): void
+    {
+        $contador = $this->crearContador('null-gravados@test.local');
+        $empresa  = model(Empresa::class)->find(model(Empresa::class)->insert(['contador_id' => $contador['id'], 'razon_social' => 'Empresa uno'], true));
+        $tipoId   = model(TipoComprobante::class)->insert(['nombre' => 'FACTURA'], true);
+
+        $comprobantes = model(Comprobante::class);
+        $id           = $comprobantes->insert([
+            'contador_id'         => $contador['id'],
+            'empresa_id'          => $empresa['id'],
+            'tipo_comprobante_id' => $tipoId,
+            'tipo_registro'       => 'compras',
+            'razon_social'        => 'Proveedor X',
+            'identificador'       => '80099999-1',
+            'fecha_emision'       => '2026-03-15',
+            'gravado_10'          => 150000,
+            'gravado_5'           => null, // lo que manda ManejaCamposTrait cuando el campo queda vacío
+            'exento'              => null,
+        ], true);
+
+        $fila = $comprobantes->find($id);
+        $this->assertSame(0, (int) $fila['gravado_5']);
+        $this->assertSame(0, (int) $fila['exento']);
+        $this->assertSame(150000, (int) $fila['total']);
+    }
+
     public function testUnTenantNoVeComprobantesDeOtroTenant(): void
     {
         $comprobantes = model(Comprobante::class);

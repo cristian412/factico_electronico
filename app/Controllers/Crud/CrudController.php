@@ -29,6 +29,8 @@ use CodeIgniter\Exceptions\PageNotFoundException;
  */
 abstract class CrudController extends BaseController
 {
+    use ManejaCamposTrait;
+
     protected string $modelClass;
     protected string $ruta;
     protected string $titulo;
@@ -50,21 +52,23 @@ abstract class CrudController extends BaseController
         $filas = $this->modelo()->orderBy('id', 'DESC')->findAll();
 
         return view('crud/index', [
-            'titulo'   => $this->titulo,
-            'ruta'     => $this->ruta,
-            'columnas' => $this->columnas ?: $this->columnasPorDefecto(),
-            'filas'    => $filas,
+            'titulo'    => $this->titulo,
+            'activeNav' => $this->ruta,
+            'ruta'      => $this->ruta,
+            'columnas'  => $this->columnas ?: $this->columnasPorDefecto(),
+            'filas'     => $filas,
         ]);
     }
 
     public function nuevo()
     {
         return view('crud/form', [
-            'titulo'  => 'Nuevo ' . $this->tituloSingular(),
-            'ruta'    => $this->ruta,
-            'campos'  => $this->camposResueltos(),
-            'valores' => [],
-            'accion'  => site_url($this->ruta),
+            'titulo'    => 'Nuevo ' . $this->tituloSingular(),
+            'activeNav' => $this->ruta,
+            'ruta'      => $this->ruta,
+            'campos'    => $this->camposResueltos(),
+            'valores'   => [],
+            'accion'    => site_url($this->ruta),
         ]);
     }
 
@@ -88,11 +92,12 @@ abstract class CrudController extends BaseController
         }
 
         return view('crud/form', [
-            'titulo'  => 'Editar ' . $this->tituloSingular(),
-            'ruta'    => $this->ruta,
-            'campos'  => $this->camposResueltos(),
-            'valores' => $fila,
-            'accion'  => site_url($this->ruta . '/' . $id),
+            'titulo'    => 'Editar ' . $this->tituloSingular(),
+            'activeNav' => $this->ruta,
+            'ruta'      => $this->ruta,
+            'campos'    => $this->camposResueltos(),
+            'valores'   => $fila,
+            'accion'    => site_url($this->ruta . '/' . $id),
         ]);
     }
 
@@ -123,101 +128,6 @@ abstract class CrudController extends BaseController
     private function tituloSingular(): string
     {
         return $this->tituloSingular ?: rtrim($this->titulo, 's');
-    }
-
-    /**
-     * Arma el array a guardar a partir del POST, según `$campos`.
-     * Los campos marcados `sensible => true` (ej. contraseñas) no se
-     * pisan con un valor vacío en una actualización, para no borrar
-     * sin querer un dato que no se tocó en el formulario.
-     */
-    protected function datosDelFormulario(bool $esActualizacion): array
-    {
-        $datos = [];
-
-        foreach ($this->campos as $nombre => $def) {
-            if (($def['tipo'] ?? 'text') === 'checkbox') {
-                $datos[$nombre] = $this->request->getPost($nombre) ? 1 : 0;
-
-                continue;
-            }
-
-            $valor = $this->request->getPost($nombre);
-
-            if (! empty($def['sensible']) && $esActualizacion && ($valor === null || $valor === '')) {
-                continue;
-            }
-
-            $datos[$nombre] = $valor;
-        }
-
-        return $datos;
-    }
-
-    protected function reglas(): array
-    {
-        $reglas = [];
-
-        foreach ($this->campos as $nombre => $def) {
-            if (! empty($def['reglas'])) {
-                $reglas[$nombre] = $def['reglas'];
-            }
-        }
-
-        return $reglas;
-    }
-
-    /**
-     * Resuelve las 'opciones' de los selects que se declararon como
-     * callable (ej. `fn () => model(Empresa::class)->paraSelect()`) en
-     * vez de un array fijo — así el select refleja datos reales
-     * (y ya scopeados por tenant, si el modelo detrás es un TenantModel)
-     * en el momento de mostrar el formulario, no un array hardcodeado.
-     */
-    protected function camposResueltos(): array
-    {
-        $campos = $this->campos;
-
-        foreach ($campos as $nombre => &$def) {
-            if (($def['tipo'] ?? '') === 'select' && is_callable($def['opciones'] ?? null)) {
-                $def['opciones'] = ($def['opciones'])();
-            }
-        }
-
-        return $campos;
-    }
-
-    /**
-     * Campos marcados `perteneceA => Modelo::class` se validan contra
-     * ese modelo antes de guardar: si el id posteado no existe según
-     * `Modelo::find()`, se rechaza. Es la defensa contra un select
-     * manipulado a mano en el navegador — y como los modelos de tenant
-     * ya se auto-filtran, esto también evita que alguien cuelgue un
-     * comprobante de una empresa de OTRO estudio sin escribir nada de
-     * lógica de tenant acá.
-     */
-    protected function validarPertenencias(): bool
-    {
-        $ok = true;
-
-        foreach ($this->campos as $nombre => $def) {
-            if (empty($def['perteneceA'])) {
-                continue;
-            }
-
-            $valor = $this->request->getPost($nombre);
-
-            if ($valor === null || $valor === '') {
-                continue; // 'required' ya lo cubre si hacía falta
-            }
-
-            if (! model($def['perteneceA'])->find($valor)) {
-                $this->validator->setError($nombre, 'Seleccioná un valor válido.');
-                $ok = false;
-            }
-        }
-
-        return $ok;
     }
 
     protected function columnasPorDefecto(): array

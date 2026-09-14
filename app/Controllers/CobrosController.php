@@ -66,7 +66,13 @@ class CobrosController extends CrudController
 
     public function index()
     {
-        $cobros    = model(Cobro::class)->orderBy('fecha_pago', 'DESC')->findAll();
+        $modelo = model(Cobro::class)->orderBy('fecha_pago', 'DESC');
+
+        if ($empresaId = $this->request->getGet('empresa_id')) {
+            $modelo->where('empresa_id', $empresaId);
+        }
+
+        $cobros    = $modelo->findAll();
         $empresas  = array_column(model(Empresa::class)->findAll(), 'razon_social', 'id');
         $formas    = model(FormaPago::class)->paraSelect();
 
@@ -77,10 +83,12 @@ class CobrosController extends CrudController
         }
 
         return view('crud/index', [
-            'titulo'   => $this->titulo,
-            'ruta'     => $this->ruta,
-            'columnas' => $this->columnas,
-            'filas'    => $cobros,
+            'titulo'        => $this->titulo,
+            'activeNav'     => 'cobros',
+            'empresaActiva' => $empresaId ? model(Empresa::class)->find($empresaId) : null,
+            'ruta'          => $this->ruta,
+            'columnas'      => $this->columnas,
+            'filas'         => $cobros,
         ]);
     }
 

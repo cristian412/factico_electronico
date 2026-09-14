@@ -32,7 +32,18 @@ class Empresa extends TenantModel
         'iva_vto',
         'irp_afecto',
         'irp_rsp_afecto',
+        'default_afecta_iva',
+        'default_afecta_ire',
+        'default_afecta_irp',
+        'default_moneda_extranjera',
+        'default_no_imputa',
         'estado',
+        'color',
+        'color_secundario',
+        'logo_path',
+        'color_fondo_sidebar',
+        'opacidad_fondo_sidebar',
+        'imagen_fondo_sidebar',
         'marangatu_pass',
         'ips_rei_pass',
         'siara_pass',
@@ -88,6 +99,38 @@ class Empresa extends TenantModel
         }
 
         return $row;
+    }
+
+    /**
+     * Próxima fecha de vencimiento de IVA a partir del día del mes
+     * guardado en `iva_vto`, contando desde hoy — usado por el
+     * dashboard del estudio para "próximos vencimientos". Si el día
+     * no existe en el mes que toca (ej. 31 en febrero), cae al último
+     * día de ese mes en vez de reventar.
+     */
+    public static function proximoVencimientoIva(array $fila): ?\DateTimeImmutable
+    {
+        if (empty($fila['iva_afecto']) || empty($fila['iva_vto'])) {
+            return null;
+        }
+
+        $dia = (int) $fila['iva_vto'];
+        $hoy = new \DateTimeImmutable('today');
+
+        $candidato = self::fechaConDiaClamped($hoy->format('Y'), $hoy->format('n'), $dia);
+        if ($candidato < $hoy) {
+            $siguienteMes = $hoy->modify('first day of next month');
+            $candidato    = self::fechaConDiaClamped($siguienteMes->format('Y'), $siguienteMes->format('n'), $dia);
+        }
+
+        return $candidato;
+    }
+
+    private static function fechaConDiaClamped(string $anio, string $mes, int $dia): \DateTimeImmutable
+    {
+        $ultimoDiaDelMes = (int) (new \DateTimeImmutable("{$anio}-{$mes}-01"))->format('t');
+
+        return new \DateTimeImmutable(sprintf('%04d-%02d-%02d', $anio, $mes, min($dia, $ultimoDiaDelMes)));
     }
 
     private function descifrarFila(array $fila): array

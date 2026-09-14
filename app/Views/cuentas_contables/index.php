@@ -1,53 +1,46 @@
-<?= $this->include('layout/app_header') ?>
+<?= $this->extend('layout/shell') ?>
 
-<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-    <div>
-        <p class="auth-eyebrow">Plan de cuentas</p>
-        <h1 style="margin:0;"><?= esc($empresa['razon_social']) ?></h1>
-    </div>
-    <div style="display:flex;gap:10px;">
-        <a href="<?= site_url('empresas/' . $empresa['id'] . '/cuentas/nuevo') ?>" class="btn">+ Nueva cuenta</a>
-    </div>
+<?= $this->section('content') ?>
+
+<div class="page-head">
+  <div><h1>Plan de cuentas</h1><p><?= esc($empresa['razon_social']) ?></p></div>
+  <a href="<?= site_url('empresas/' . $empresa['id'] . '/cuentas/nuevo') ?>" class="btn btn-primary">
+    <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 4v12M4 10h12"/></svg>
+    Nueva cuenta
+  </a>
 </div>
-<?= $this->include('libros_contables/_nav') ?>
 
-<?php if (empty($cuentas)) : ?>
-    <div class="card" style="margin-top:20px;">
-        <p>Esta empresa todavía no tiene plan de cuentas.</p>
-        <form action="<?= site_url('empresas/' . $empresa['id'] . '/cuentas/plantilla') ?>" method="post">
-            <?= csrf_field() ?>
-            <button type="submit">Cargar plantilla inicial</button>
-        </form>
-        <p style="font-size:13px;color:var(--ink-faint);margin-top:10px;margin-bottom:0;">
-            Arma un esqueleto base (Activo, Pasivo, Patrimonio, Ingresos, Egresos) para no empezar de cero — después lo editás a gusto.
-        </p>
+<?php if (empty($cuentas)): ?>
+  <div class="card">
+    <div class="empty-note">
+      <b>Esta empresa todavía no tiene plan de cuentas</b>
+      Cargá una plantilla base (Activo, Pasivo, Patrimonio, Ingresos, Egresos) para no empezar de cero — después la editás a gusto.
     </div>
-<?php else : ?>
-    <div class="card" style="margin-top:14px;padding:0;overflow:hidden;">
-        <table class="tabla-scaffold" style="border:none;border-radius:0;">
-            <thead>
-                <tr>
-                    <th>Código</th>
-                    <th>Nombre</th>
-                    <th>Naturaleza</th>
-                    <th>Asignable</th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php foreach ($cuentas as $cuenta) : ?>
-                    <tr data-href="<?= site_url('empresas/' . $empresa['id'] . '/cuentas/' . $cuenta['id'] . '/editar') ?>">
-                        <td class="mono"><?= esc($cuenta['codigo']) ?></td>
-                        <td style="padding-left:<?= (max(1, (int) $cuenta['nivel']) - 1) * 18 ?>px;<?= $cuenta['asignable'] ? '' : 'font-weight:600;color:var(--ink-faint);text-transform:uppercase;font-size:12.5px;letter-spacing:.03em;' ?>">
-                            <?= esc($cuenta['nombre']) ?>
-                        </td>
-                        <td><?= $cuenta['naturaleza'] === 'deudora' ? 'Deudora' : 'Acreedora' ?></td>
-                        <td><?= $cuenta['asignable'] ? 'Sí' : '—' ?></td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
+    <form action="<?= site_url('empresas/' . $empresa['id'] . '/cuentas/plantilla') ?>" method="post" style="padding:0 22px 22px;text-align:center">
+      <?= csrf_field() ?>
+      <button type="submit" class="btn btn-primary">Cargar plantilla inicial</button>
+    </form>
+  </div>
+<?php else: ?>
+  <div class="card">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Código</th><th>Nombre</th><th>Naturaleza</th><th>Asignable</th></tr></thead>
+        <tbody>
+          <?php foreach ($cuentas as $cuenta): ?>
+            <tr onclick="location.href='<?= site_url('empresas/' . $empresa['id'] . '/cuentas/' . $cuenta['id'] . '/editar') ?>'">
+              <td class="num"><?= esc($cuenta['codigo']) ?></td>
+              <td style="padding-left:<?= 18 + (max(1, (int) $cuenta['nivel']) - 1) * 18 ?>px" class="<?= $cuenta['asignable'] ? '' : 'strong' ?>">
+                <?= $cuenta['asignable'] ? esc($cuenta['nombre']) : '<span class="eyebrow">' . esc($cuenta['nombre']) . '</span>' ?>
+              </td>
+              <td><?= $cuenta['naturaleza'] === 'deudora' ? 'Deudora' : 'Acreedora' ?></td>
+              <td><?= $cuenta['asignable'] ? '<span class="badge badge-ok">Sí</span>' : '—' ?></td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
     </div>
-    <script>document.querySelectorAll(".tabla-scaffold tr[data-href]").forEach(function(tr){tr.addEventListener("click",function(){location.href=tr.dataset.href;});});</script>
+  </div>
 <?php endif; ?>
 
-<?= $this->include('layout/app_footer') ?>
+<?= $this->endSection() ?>

@@ -29,6 +29,9 @@ class Comprobante extends TenantModel
         'gravado_10',
         'gravado_5',
         'exento',
+        'cuenta_grav_10_id',
+        'cuenta_grav_5_id',
+        'cuenta_exenta_id',
         'total',
         'afecta_iva',
         'afecta_ire',
@@ -48,10 +51,26 @@ class Comprobante extends TenantModel
     protected $beforeInsert = ['setTenantOnInsert', 'calcularTotal', 'derivarPeriodo'];
     protected $beforeUpdate = ['calcularTotal', 'derivarPeriodo'];
 
-    /** El total no se tipea: es la suma de los tres montos gravados. */
+    /**
+     * El total no se tipea: es la suma de los tres montos gravados.
+     * También normaliza los tres a entero acá mismo (no solo para
+     * sumar el total) — bug real: son NOT NULL DEFAULT 0 en la base,
+     * pero un formulario que los deja en blanco manda '', y
+     * ManejaCamposTrait ahora convierte los campos opcionales vacíos a
+     * null (fix para selects de FK nullable, ver su docblock) — sin
+     * esto, ese mismo null reventaba el insert acá ("Column 'gravado_5'
+     * cannot be null"), porque la columna en sí no acepta null, solo
+     * tiene un default que un valor explícito NULL no dispara.
+     */
     protected function calcularTotal(array $row): array
     {
         $d = &$row['data'];
+
+        foreach (['gravado_10', 'gravado_5', 'exento'] as $campo) {
+            if (array_key_exists($campo, $d)) {
+                $d[$campo] = (int) $d[$campo];
+            }
+        }
 
         if (array_key_exists('gravado_10', $d) || array_key_exists('gravado_5', $d) || array_key_exists('exento', $d)) {
             $d['total'] = (int) ($d['gravado_10'] ?? 0) + (int) ($d['gravado_5'] ?? 0) + (int) ($d['exento'] ?? 0);

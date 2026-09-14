@@ -1,0 +1,312 @@
+/* FACTICO — shell interactivo: sidebar, acordeón, pestañas de formulario,
+ * sparklines y logo con detección de color dominante.
+ * Mismo comportamiento que el prototipo aprobado, portado a vanilla JS
+ * sin build step (no es parte del bundle de Tailwind). */
+(function () {
+  'use strict';
+
+  /* ---------- sidebar: colapsar/expandir (recordado por viewer) ---------- */
+  const shell = document.getElementById('shell');
+  const toggleSb = document.getElementById('toggleSb');
+  if (shell && toggleSb) {
+    if (localStorage.getItem('factico:sidebar') === 'collapsed') {
+      shell.classList.add('collapsed');
+    }
+    toggleSb.addEventListener('click', () => {
+      shell.classList.toggle('collapsed');
+      localStorage.setItem('factico:sidebar', shell.classList.contains('collapsed') ? 'collapsed' : 'open');
+    });
+  }
+
+  /* ---------- datalist buscable (categoría, etc.) — ver scaffold_helper::datalist ----------
+   * El <input> visible (data-datalist-target="<id del hidden>") busca por
+   * nombre contra su <datalist>; cuando lo tipeado matchea EXACTO el
+   * value de una <option>, el <input type=hidden> real (el que se
+   * postea) toma el data-id de esa option. Si no matchea nada, el
+   * hidden se vacía — mejor "no elegiste nada" que guardar un id viejo
+   * que ya no corresponde a lo que se ve en el campo. */
+  function sincronizarDatalist(input) {
+    const hidden = document.getElementById(input.dataset.datalistTarget);
+    if (!hidden) return;
+    const listEl = document.getElementById(input.getAttribute('list'));
+    const opcion = listEl && [...listEl.options].find(o => o.value === input.value);
+    hidden.value = opcion ? opcion.dataset.id : '';
+  }
+  document.querySelectorAll('[data-datalist-target]').forEach(input => {
+    input.addEventListener('input', () => sincronizarDatalist(input));
+    input.addEventListener('change', () => sincronizarDatalist(input));
+  });
+
+  /* ---------- acordeón del sidebar (Contabilidad) ---------- */
+  document.querySelectorAll('.accordion').forEach(acc => {
+    const body = document.getElementById(acc.dataset.target);
+    if (!body) return;
+    acc.addEventListener('click', () => {
+      const willOpen = body.hasAttribute('hidden');
+      body.toggleAttribute('hidden', !willOpen);
+      acc.classList.toggle('open', willOpen);
+    });
+  });
+
+  /* ---------- pestañas de formulario, con scope por form-card ---------- */
+  document.querySelectorAll('.tabs').forEach(tabsEl => {
+    const card = tabsEl.closest('.form-card');
+    tabsEl.querySelectorAll('.tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        tabsEl.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        card.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+        tab.classList.add('active');
+        card.querySelector('#' + tab.dataset.tab).classList.add('active');
+      });
+    });
+  });
+
+  /* ---------- sparkline (SVG, sin ejes — solo tendencia) ---------- */
+  window.factico = window.factico || {};
+
+  factico.sparkline = function (data, grad) {
+    const w = 100, h = 34, pad = 2;
+    const min = Math.min(...data), max = Math.max(...data), range = (max - min) || 1;
+    const stepX = (w - 2 * pad) / (data.length - 1);
+    const pts = data.map((v, i) => [pad + i * stepX, h - pad - ((v - min) / range) * (h - 2 * pad)]);
+    const line = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+    const area = line + ` L${pts[pts.length - 1][0].toFixed(1)},${h - pad} L${pts[0][0].toFixed(1)},${h - pad} Z`;
+    const strokeVar = grad === 'gradWarn' ? 'var(--warn-600)' : 'var(--accent)';
+    const last = pts[pts.length - 1];
+    return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" width="100%" height="100%">
+      <path d="${area}" fill="url(#${grad})"/>
+      <path class="line" d="${line}" stroke="${strokeVar}"/>
+      <circle class="end" cx="${last[0]}" cy="${last[1]}" r="2.6" fill="${strokeVar}"/>
+    </svg>`;
+  };
+
+  factico.paintSpark = function (id, data, grad) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = factico.sparkline(data, grad);
+  };
+
+  document.querySelectorAll('[data-spark]').forEach(el => {
+    try {
+      const cfg = JSON.parse(el.dataset.spark);
+      el.innerHTML = factico.sparkline(cfg.data, cfg.grad || 'gradAccent');
+    } catch (e) { /* dato mal formado: no romper la página por un sparkline */ }
+  });
+
+  /* ---------- logo: preview + color dominante ---------- */
+  function rgbToHex(r, g, b) { return '#' + [r, g, b].map(v => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join(''); }
+  function hexToRgb(hex) { const n = parseInt(hex.replace('#', ''), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+
+  function extractDominantColor(imgEl) {
+    const canvas = document.createElement('canvas');
+    const w = canvas.width = 48, h = canvas.height = 48;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(imgEl, 0, 0, w, h);
+    let data;
+    try { data = ctx.getImageData(0, 0, w, h).data; } catch (e) { return null; }
+
+    const scan = (requireSaturation) => {
+      let r = 0, g = 0, b = 0, count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] < 128) continue;
+        const rr = data[i], gg = data[i + 1], bb = data[i + 2];
+        const max = Math.max(rr, gg, bb), min = Math.min(rr, gg, bb);
+        const lum = (rr + gg + bb) / 3;
+        const sat = max === 0 ? 0 : (max - min) / max;
+        if (lum > 242 || lum < 12) continue;
+        if (requireSaturation && sat < 0.15) continue;
+        r += rr; g += gg; b += bb; count++;
+      }
+      return count ? [Math.round(r / count), Math.round(g / count), Math.round(b / count)] : null;
+    };
+
+    return scan(true) || scan(false);
+  }
+
+  /**
+   * El color "sugerido del logo" no es el promedio de píxeles tal cual:
+   * es el color de la paleta curada más parecido a ese promedio. La
+   * paleta sigue siendo el acceso rápido recomendado (para que combine
+   * con el resto del sistema), pero desde que hay selector nativo el
+   * servidor ya acepta cualquier hex — ver EmpresasController.
+   */
+  function colorMasParecidoDeLaPaleta(rgb, paletteHexes) {
+    let mejor = paletteHexes[0], mejorDist = Infinity;
+    for (const hex of paletteHexes) {
+      const [pr, pg, pb] = hexToRgb(hex);
+      const dist = (rgb[0] - pr) ** 2 + (rgb[1] - pg) ** 2 + (rgb[2] - pb) ** 2;
+      if (dist < mejorDist) { mejorDist = dist; mejor = hex; }
+    }
+    return mejor;
+  }
+
+  /**
+   * Aplica un color a un campo de identidad visual ('color' primario o
+   * 'color_secundario') — desde un swatch de la paleta o desde el
+   * selector nativo. `name` es el mismo `name` del input hidden real
+   * (id = name + '_input'); cada campo vive en su propio contenedor
+   * (id = name + '_row') para que seleccionar uno no afecte al otro.
+   */
+  window.factico.setColor = function (name, color, swatchEl) {
+    const input = document.getElementById(name + '_input');
+    if (input) input.value = color;
+
+    const row = document.getElementById(name + '_row');
+    if (row) row.querySelectorAll('.swatch').forEach(s => s.classList.remove('selected'));
+    if (swatchEl) swatchEl.classList.add('selected');
+
+    const native = row && row.querySelector('.color-native');
+    if (native) native.value = color;
+
+    if (name === 'color') {
+      const prev = document.getElementById('logoPrev');
+      if (prev) {
+        prev.style.borderColor = color;
+        if (prev.dataset.hasPhoto !== '1') prev.style.background = color;
+      }
+    }
+
+    factico.updateGradientPreview();
+    factico.updateSidebarPreview();
+  };
+
+  factico.updateGradientPreview = function () {
+    const preview = document.getElementById('gradientPreview');
+    if (!preview) return;
+    const c1 = document.getElementById('color_input')?.value || '#1f4d5c';
+    const c2 = document.getElementById('color_secundario_input')?.value || c1;
+    preview.style.background = `linear-gradient(90deg, ${c1}, ${c2 || c1})`;
+  };
+
+  /* ---------- fondo del sidebar: color + opacidad + imagen opcional ---------- */
+  function esOscuro(hex) {
+    const [r, g, b] = hexToRgb(hex);
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.55;
+  }
+
+  window.factico.updateOpacidadLabel = function (val) {
+    const label = document.getElementById('opacidadLabel');
+    if (label) label.textContent = val + '%';
+    factico.updateSidebarPreview();
+  };
+
+  factico.updateSidebarPreview = function () {
+    const preview = document.getElementById('sidebarPreview');
+    if (!preview) return;
+    const hex = document.getElementById('color_fondo_sidebar_input')?.value || '#151a21';
+    const pct = document.getElementById('opacidad_fondo_sidebar_input')?.value ?? 100;
+    const [r, g, b] = hexToRgb(hex);
+    const velo = `rgba(${r}, ${g}, ${b}, ${pct / 100})`;
+    const fg = esOscuro(hex) ? '#eef1f5' : '#151a21';
+
+    if (preview.dataset.imgUrl) {
+      preview.style.backgroundImage = `linear-gradient(${velo}, ${velo}), url(${preview.dataset.imgUrl})`;
+      preview.style.backgroundSize = 'cover, cover';
+      preview.style.backgroundPosition = 'center, center';
+    } else {
+      preview.style.backgroundImage = 'none';
+      preview.style.background = velo;
+    }
+    preview.style.color = fg;
+    preview.querySelectorAll('[data-preview-fg]').forEach(el => { el.style.color = fg; });
+    preview.querySelectorAll('[data-preview-active]').forEach(el => {
+      const c1 = document.getElementById('color_input')?.value || '#1f4d5c';
+      const c2 = document.getElementById('color_secundario_input')?.value || c1;
+      el.style.background = `linear-gradient(135deg, ${c1}, ${c2})`;
+    });
+  };
+
+  /**
+   * Empresas: el fondo del sidebar es opcional — por defecto hereda el
+   * del estudio. Este toggle muestra/oculta los controles y, al
+   * apagarlo, vacía los hidden inputs para que el servidor guarde NULL
+   * (así vuelve a heredar en vez de quedar "trabado" en el último valor).
+   */
+  window.factico.toggleFondoSidebarEmpresa = function (checked) {
+    const block = document.getElementById('fondoSidebarEmpresaBlock');
+    // display:contents (no display:none) para que sus .field hijos sigan
+    // participando directo del .field-grid del padre en vez de romper el
+    // layout en 2 columnas con un contenedor extra.
+    if (block) block.style.display = checked ? 'contents' : 'none';
+
+    const colorInput = document.getElementById('color_fondo_sidebar_input');
+    const opacInput  = document.getElementById('opacidad_fondo_sidebar_input');
+
+    if (!checked) {
+      if (colorInput) colorInput.value = '';
+      if (opacInput) opacInput.value = '';
+    } else {
+      if (colorInput && !colorInput.value) colorInput.value = '#151a21';
+      if (opacInput && !opacInput.value) opacInput.value = '100';
+    }
+    factico.updateSidebarPreview();
+  };
+
+  window.factico.wireFondoSidebarUpload = function (fileId) {
+    const fileInput = document.getElementById(fileId);
+    if (!fileInput) return;
+    fileInput.addEventListener('change', function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (ev) {
+        const preview = document.getElementById('sidebarPreview');
+        if (preview) {
+          preview.dataset.imgUrl = ev.target.result;
+          factico.updateSidebarPreview();
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  window.factico.wireLogoUpload = function (ids) {
+    const fileInput = document.getElementById(ids.file);
+    if (!fileInput) return;
+    fileInput.addEventListener('change', function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (ev) {
+        const dataUrl = ev.target.result;
+        const img = new Image();
+        img.onload = function () {
+          const prev = document.getElementById(ids.prev);
+          prev.style.backgroundImage = `url(${dataUrl})`;
+          prev.textContent = '';
+          prev.dataset.hasPhoto = '1';
+          const rgb      = extractDominantColor(img);
+          const hint      = document.getElementById(ids.hint);
+          const wrap      = document.getElementById(ids.suggestedWrap);
+          const rowId     = ids.colorField || 'color_row';
+          const row       = document.getElementById(rowId);
+          const fieldName = rowId.replace(/_row$/, '');
+          // la paleta sale del propio form (los swatches ya renderizados),
+          // nunca hardcodeada acá — así queda sincronizada con empresa_paleta()
+          const paleta = [...row.querySelectorAll('.swatches .swatch[data-color]')].map(s => s.dataset.color);
+
+          if (rgb && paleta.length) {
+            const color = colorMasParecidoDeLaPaleta(rgb, paleta);
+            const sw    = document.getElementById(ids.suggestedSwatch);
+            wrap.hidden = false;
+            sw.style.background = color;
+            sw.dataset.color = color;
+            sw.onclick = () => factico.setColor(fieldName, color, sw);
+            factico.setColor(fieldName, color, sw);
+            if (hint) hint.textContent = 'El color de la paleta más parecido a tu logo es este. Podés confirmarlo o elegir otro.';
+          } else if (hint) {
+            hint.textContent = 'Logo cargado. No se pudo sugerir un color — elegí uno de la paleta.';
+          }
+        };
+        img.src = dataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  document.querySelectorAll('[data-logo-upload]').forEach(el => {
+    factico.wireLogoUpload(JSON.parse(el.dataset.logoUpload));
+  });
+
+  factico.updateGradientPreview();
+  factico.updateSidebarPreview();
+})();

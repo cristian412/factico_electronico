@@ -1,0 +1,11 @@
+{
+  "name": "factico-frontend",
+  "private": true,
+  "scripts": {
+    "build:css": "tailwindcss -i ./resources/css/app.src.css -o ./public/assets/css/app.css --minify",
+    "watch:css": "tailwindcss -i ./resources/css/app.src.css -o ./public/assets/css/app.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.19"
+  }
+}
