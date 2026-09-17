@@ -95,9 +95,14 @@ class OpenAiExtractor implements ExtractorFacturaInterface
               impresión distinta (letra manuscrita, tinta o tipografía distinta en partes del documento).
             - identificador: RUC del proveedor CON dígito verificador, formato numero-dv.
             - montos (gravado_10, gravado_5, exento, total): enteros sin puntos ni comas.
+            - calidad_lectura: tu propia evaluación de qué tan clara estaba la imagen y cuánto pudiste leer con
+              certeza. "alta" si pudiste leer todos los campos con confianza, "media" si hay dudas en algún campo
+              secundario, "baja" si la imagen está borrosa, cortada, o no pudiste leer campos clave (identificador,
+              fecha_emision, montos) con confianza.
             {$instruccionEmpresas}
             Campos a extraer: identificador, razon_social, fecha_emision, periodo, timbrado, numero_comprobante,
-            cliente_ruc, cliente_razon_social, gravado_10, gravado_5, exento, total, condicion_venta, medio_generacion.
+            cliente_ruc, cliente_razon_social, gravado_10, gravado_5, exento, total, condicion_venta, medio_generacion,
+            calidad_lectura.
             PROMPT;
     }
 

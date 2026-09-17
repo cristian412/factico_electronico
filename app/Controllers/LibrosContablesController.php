@@ -128,11 +128,19 @@ class LibrosContablesController extends BaseController
             if (! $fila['asignable'] || $fila['saldo'] == 0) {
                 continue;
             }
-            $clase = $fila['codigo'][0]; // 1=Activo 2=Pasivo 3=Patrimonio 4=Ingresos 5=Egresos
-            if ($clase === '4') {
+
+            // Grupos 1/2/3 = Activo/Pasivo/Patrimonio, no van al resultado.
+            // El resto (Ingresos/Costos/Gastos, cualquiera sea su número
+            // de grupo — el plan de cuentas DNIT no usa solo 4 y 5) se
+            // clasifica por naturaleza, no por el número de grupo.
+            if ($this->grupoDe($fila['codigo']) <= 3) {
+                continue;
+            }
+
+            if ($fila['naturaleza'] === 'acreedora') {
                 $ingresos[] = $fila;
                 $totalIngresos += $fila['saldo'];
-            } elseif ($clase === '5') {
+            } else {
                 $egresos[] = $fila;
                 $totalEgresos += $fila['saldo'];
             }
@@ -178,6 +186,14 @@ class LibrosContablesController extends BaseController
         }
 
         return $filas;
+    }
+
+    /** Primer segmento del código como número de grupo — "01.02.03" -> 1; y "11111" (esquema viejo, sin puntos) -> 1 también. */
+    private function grupoDe(string $codigo): int
+    {
+        $primerSegmento = explode('.', $codigo)[0];
+
+        return str_contains($codigo, '.') ? (int) $primerSegmento : (int) substr($primerSegmento, 0, 1);
     }
 
     private function empresaOFalla($empresaId): array

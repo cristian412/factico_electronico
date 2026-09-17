@@ -96,69 +96,9 @@ $imagenSidebarUrl = $esNueva ? null : empresa_imagen_sidebar_url($valores);
           <label for="campo_irp_rsp_afecto" style="margin:0">IRP — Responsabilidad</label>
         </div>
         <div class="field span-2"><p class="hint">Estos datos determinan qué vencimientos calcula el dashboard del estudio para esta empresa.</p></div>
-
-        <div class="field span-2" style="margin-top:6px"><b style="font-size:12.5px;color:var(--ink-700)">Valores por defecto al cargar comprobantes</b></div>
-        <div class="field field-checkbox">
-          <input type="checkbox" id="campo_default_afecta_iva" name="default_afecta_iva" value="1" <?= $vc('default_afecta_iva') ?: ($esNueva ? 'checked' : '') ?>>
-          <label for="campo_default_afecta_iva" style="margin:0">Afecta IVA</label>
-        </div>
-        <div class="field field-checkbox">
-          <input type="checkbox" id="campo_default_afecta_ire" name="default_afecta_ire" value="1" <?= $vc('default_afecta_ire') ?>>
-          <label for="campo_default_afecta_ire" style="margin:0">Afecta IRE</label>
-        </div>
-        <div class="field field-checkbox">
-          <input type="checkbox" id="campo_default_afecta_irp" name="default_afecta_irp" value="1" <?= $vc('default_afecta_irp') ?>>
-          <label for="campo_default_afecta_irp" style="margin:0">Afecta IRP</label>
-        </div>
-        <div class="field field-checkbox">
-          <input type="checkbox" id="campo_default_moneda_extranjera" name="default_moneda_extranjera" value="1" <?= $vc('default_moneda_extranjera') ?>>
-          <label for="campo_default_moneda_extranjera" style="margin:0">Moneda extranjera</label>
-        </div>
-        <div class="field field-checkbox">
-          <input type="checkbox" id="campo_default_no_imputa" name="default_no_imputa" value="1" <?= $vc('default_no_imputa') ?>>
-          <label for="campo_default_no_imputa" style="margin:0">No imputa</label>
-        </div>
-        <div class="field">
-          <label for="campo_default_forma_pago_id">Forma de pago</label>
-          <select id="campo_default_forma_pago_id" name="default_forma_pago_id">
-            <option value="">Sin default</option>
-            <?php foreach ($formasPago as $valor => $texto) : ?>
-              <option value="<?= esc((string) $valor, 'attr') ?>" <?= $v('default_forma_pago_id') == $valor ? 'selected' : '' ?>><?= esc($texto) ?></option>
-            <?php endforeach; ?>
-          </select>
-        </div>
-        <?php if (! empty($cuentasContables)) : ?>
-          <div class="field">
-            <label for="campo_default_cuenta_grav_10_id">Cuenta gravado 10%</label>
-            <select id="campo_default_cuenta_grav_10_id" name="default_cuenta_grav_10_id">
-              <option value="">Sin default</option>
-              <?php foreach ($cuentasContables as $valor => $texto) : ?>
-                <option value="<?= esc((string) $valor, 'attr') ?>" <?= $v('default_cuenta_grav_10_id') == $valor ? 'selected' : '' ?>><?= esc($texto) ?></option>
-              <?php endforeach; ?>
-            </select>
-          </div>
-          <div class="field">
-            <label for="campo_default_cuenta_grav_5_id">Cuenta gravado 5%</label>
-            <select id="campo_default_cuenta_grav_5_id" name="default_cuenta_grav_5_id">
-              <option value="">Sin default</option>
-              <?php foreach ($cuentasContables as $valor => $texto) : ?>
-                <option value="<?= esc((string) $valor, 'attr') ?>" <?= $v('default_cuenta_grav_5_id') == $valor ? 'selected' : '' ?>><?= esc($texto) ?></option>
-              <?php endforeach; ?>
-            </select>
-          </div>
-          <div class="field">
-            <label for="campo_default_cuenta_exenta_id">Cuenta exento</label>
-            <select id="campo_default_cuenta_exenta_id" name="default_cuenta_exenta_id">
-              <option value="">Sin default</option>
-              <?php foreach ($cuentasContables as $valor => $texto) : ?>
-                <option value="<?= esc((string) $valor, 'attr') ?>" <?= $v('default_cuenta_exenta_id') == $valor ? 'selected' : '' ?>><?= esc($texto) ?></option>
-              <?php endforeach; ?>
-            </select>
-          </div>
-        <?php else : ?>
-          <div class="field span-2"><p class="hint">Las cuentas de imputación por defecto (gravado 10%/5%/exento) se pueden elegir una vez que esta empresa tenga plan de cuentas cargado.</p></div>
+        <?php if (! $esNueva) : ?>
+          <div class="field span-2"><p class="hint">Los valores por defecto de "Cargar comprobante" (Afecta IVA/IRE/IRP, forma de pago, cuentas de imputación) y los timbrados de venta se configuran en <a href="<?= site_url('empresas/' . $valores['id'] . '/configuracion-contable') ?>" style="color:var(--ink-700)">Configuración de carga de comprobantes</a>.</p></div>
         <?php endif; ?>
-        <div class="field span-2"><p class="hint">Se usan para precargar el formulario de "Cargar comprobante" — se pueden ajustar comprobante por comprobante igual.</p></div>
       </div>
     </div>
 

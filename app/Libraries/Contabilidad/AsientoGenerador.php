@@ -43,16 +43,15 @@ class AsientoGenerador
             return $this->falla('Falta configurar la cuenta de ' . $this->nombreCuenta($campoContrapartida) . ' para esta empresa.');
         }
 
-        // Cuenta de imputación por categoría — el fallback de siempre.
-        // Desde que el form de carga deja elegir una cuenta puntual por
-        // balde (cuenta_grav_10_id/cuenta_grav_5_id/cuenta_exenta_id —
-        // "es una mercadería o un bien de uso"), esa elección manual
-        // gana; si no se eligió nada para un balde, sigue resolviéndose
-        // por categoría como siempre. El neto ya NO es una sola línea:
-        // hasta 3 (una por balde con monto > 0), cada una a su propia
-        // cuenta — así una misma factura puede repartirse entre
-        // Mercaderías y Bienes de Uso en un solo comprobante.
-        $cuentaCategoria = model(ImputacionContable::class)->resolverCuenta($empresaId, $comprobante['tipo_registro'], $comprobante['categoria_id'] ?? null);
+        // Cuenta por defecto del libro — el fallback de siempre. Desde
+        // que el form de carga deja elegir una cuenta puntual por balde
+        // (cuenta_grav_10_id/cuenta_grav_5_id/cuenta_exenta_id — "es una
+        // mercadería o un bien de uso"), esa elección manual gana; si no
+        // se eligió nada para un balde, cae acá. El neto ya NO es una
+        // sola línea: hasta 3 (una por balde con monto > 0), cada una a
+        // su propia cuenta — así una misma factura puede repartirse
+        // entre Mercaderías y Bienes de Uso en un solo comprobante.
+        $cuentaPorDefecto = model(ImputacionContable::class)->resolverCuenta($empresaId, $comprobante['tipo_registro']);
 
         $total = (int) $comprobante['total'];
 
@@ -70,14 +69,52 @@ class AsientoGenerador
         $iva5  = $gravado5 > 0 ? (int) round($gravado5 / 21) : 0;
 
         $baldes = [
-            ['monto' => $gravado10 - $iva10, 'cuenta' => $comprobante['cuenta_grav_10_id'] ?? $cuentaCategoria],
-            ['monto' => $gravado5 - $iva5, 'cuenta' => $comprobante['cuenta_grav_5_id'] ?? $cuentaCategoria],
-            ['monto' => $exento, 'cuenta' => $comprobante['cuenta_exenta_id'] ?? $cuentaCategoria],
+            ['monto' => $gravado10 - $iva10, 'cuenta' => $comprobante['cuenta_grav_10_id'] ?? $cuentaPorDefecto],
+            ['monto' => $gravado5 - $iva5, 'cuenta' => $comprobante['cuenta_grav_5_id'] ?? $cuentaPorDefecto],
+            ['monto' => $exento, 'cuenta' => $comprobante['cuenta_exenta_id'] ?? $cuentaPorDefecto],
         ];
+
+        // "[F8] Gast/Inv" de Starsoft — partir la compra entre gasto e
+        // inversión (bien de uso) dentro de un mismo comprobante, elegido
+        // a mano por importe + cuenta (no hay una única "cuenta de
+        // inversión" por empresa: Rodados, Muebles y Útiles, Equipos...
+        // son cuentas distintas según qué se compró). Se descuenta de
+        // los baldes existentes en orden (10% primero, después 5%,
+        // después exento) y se suma como un balde más — así el resto de
+        // la lógica de abajo (líneas, IVA, retenciones) no se entera de
+        // que existe, solo ve un balde extra.
+        $montoInversion  = (int) ($comprobante['monto_inversion'] ?? 0);
+        $cuentaInversion = $comprobante['cuenta_inversion_id'] ?? null;
+
+        if ($montoInversion > 0) {
+            if ($esVenta) {
+                return $this->falla('El monto de inversión (activo fijo) no aplica a ventas/ingresos.');
+            }
+            if (! $cuentaInversion) {
+                return $this->falla('Elegí una cuenta para el monto de inversión (activo fijo).');
+            }
+
+            $restante = $montoInversion;
+            foreach ($baldes as &$balde) {
+                if ($restante <= 0) {
+                    break;
+                }
+                $descuento        = min($balde['monto'], $restante);
+                $balde['monto']  -= $descuento;
+                $restante        -= $descuento;
+            }
+            unset($balde);
+
+            if ($restante > 0) {
+                return $this->falla('El monto de inversión supera el neto imputable del comprobante.');
+            }
+
+            $baldes[] = ['monto' => $montoInversion, 'cuenta' => $cuentaInversion];
+        }
 
         foreach ($baldes as $balde) {
             if ($balde['monto'] > 0 && ! $balde['cuenta']) {
-                return $this->falla('No hay una cuenta de imputación configurada para "' . $comprobante['tipo_registro'] . '" en esta empresa (ni elegida a mano, ni por categoría).');
+                return $this->falla('No hay una cuenta de imputación configurada para "' . $comprobante['tipo_registro'] . '" en esta empresa (ni elegida a mano, ni por defecto del libro).');
             }
         }
 
@@ -90,9 +127,35 @@ class AsientoGenerador
             return $this->falla('Falta configurar una cuenta de IVA para esta empresa.');
         }
 
+        // Retención de IVA/Renta: de carga manual (lo que diga el
+        // comprobante de retención real, no se calcula solo). Quien la
+        // sufre la anota a su favor (venta, activo); quien retiene la
+        // anota a pagar (compra, pasivo) — por eso hay una cuenta
+        // distinta según la dirección, igual que con IVA débito/crédito.
+        $retIva   = (int) ($comprobante['retencion_iva'] ?? 0);
+        $retRenta = (int) ($comprobante['retencion_renta'] ?? 0);
+
+        if ($retIva + $retRenta > $total) {
+            return $this->falla('Las retenciones no pueden superar el total del comprobante.');
+        }
+
+        $campoRetIva   = $esVenta ? 'cuenta_retencion_iva_ventas_id' : 'cuenta_retencion_iva_compras_id';
+        $campoRetRenta = $esVenta ? 'cuenta_retencion_renta_ventas_id' : 'cuenta_retencion_renta_compras_id';
+
+        $retenciones = [
+            ['monto' => $retIva, 'cuenta' => $config[$campoRetIva] ?? null],
+            ['monto' => $retRenta, 'cuenta' => $config[$campoRetRenta] ?? null],
+        ];
+
+        foreach ($retenciones as $retencion) {
+            if ($retencion['monto'] > 0 && ! $retencion['cuenta']) {
+                return $this->falla('Falta configurar una cuenta de retención para esta empresa (' . ($esVenta ? 'ventas' : 'compras') . ').');
+            }
+        }
+
         $lineas = $esVenta
-            ? $this->lineasVenta($cuentaContrapartida, $baldes, $cuentaIva10, $iva10, $cuentaIva5, $iva5, $total)
-            : $this->lineasCompra($cuentaContrapartida, $baldes, $cuentaIva10, $iva10, $cuentaIva5, $iva5, $total);
+            ? $this->lineasVenta($cuentaContrapartida, $baldes, $cuentaIva10, $iva10, $cuentaIva5, $iva5, $total, $retenciones)
+            : $this->lineasCompra($cuentaContrapartida, $baldes, $cuentaIva10, $iva10, $cuentaIva5, $iva5, $total, $retenciones);
 
         if (array_sum(array_column($lineas, 'debe')) !== array_sum(array_column($lineas, 'haber'))) {
             return $this->falla('El asiento no cerró (debe ≠ haber) — revisá los montos del comprobante.');
@@ -119,7 +182,8 @@ class AsientoGenerador
         return $lineas;
     }
 
-    private function lineasCompra(int $cContrapartida, array $baldes, ?int $cIva10, int $iva10, ?int $cIva5, int $iva5, int $total): array
+    /** @param list<array{monto: int, cuenta: ?int}> $baldes @param list<array{monto: int, cuenta: ?int}> $retenciones */
+    private function lineasCompra(int $cContrapartida, array $baldes, ?int $cIva10, int $iva10, ?int $cIva5, int $iva5, int $total, array $retenciones): array
     {
         $lineas = $this->lineasImputadas($baldes, 'debe');
 
@@ -130,15 +194,25 @@ class AsientoGenerador
             $lineas[] = ['cuenta_id' => $cIva5, 'debe' => $iva5, 'haber' => 0];
         }
 
-        $lineas[] = ['cuenta_id' => $cContrapartida, 'debe' => 0, 'haber' => $total];
+        // el neto que realmente se paga es el total MENOS lo retenido —
+        // lo retenido se lo queda el proveedor como crédito, la empresa
+        // se lo queda como deuda a pagar a la SET (ver arriba).
+        $totalRetenido = array_sum(array_column($retenciones, 'monto'));
+        $lineas[]      = ['cuenta_id' => $cContrapartida, 'debe' => 0, 'haber' => $total - $totalRetenido];
+        $lineas        = array_merge($lineas, $this->lineasImputadas($retenciones, 'haber'));
 
         return $lineas;
     }
 
-    private function lineasVenta(int $cContrapartida, array $baldes, ?int $cIva10, int $iva10, ?int $cIva5, int $iva5, int $total): array
+    /** @param list<array{monto: int, cuenta: ?int}> $baldes @param list<array{monto: int, cuenta: ?int}> $retenciones */
+    private function lineasVenta(int $cContrapartida, array $baldes, ?int $cIva10, int $iva10, ?int $cIva5, int $iva5, int $total, array $retenciones): array
     {
-        $lineas   = [['cuenta_id' => $cContrapartida, 'debe' => $total, 'haber' => 0]];
-        $lineas   = array_merge($lineas, $this->lineasImputadas($baldes, 'haber'));
+        // el neto que realmente se cobra es el total MENOS lo retenido —
+        // lo retenido queda a favor de la empresa como crédito contra la SET.
+        $totalRetenido = array_sum(array_column($retenciones, 'monto'));
+        $lineas        = [['cuenta_id' => $cContrapartida, 'debe' => $total - $totalRetenido, 'haber' => 0]];
+        $lineas        = array_merge($lineas, $this->lineasImputadas($retenciones, 'debe'));
+        $lineas        = array_merge($lineas, $this->lineasImputadas($baldes, 'haber'));
 
         if ($iva10 > 0) {
             $lineas[] = ['cuenta_id' => $cIva10, 'debe' => 0, 'haber' => $iva10];
@@ -160,7 +234,9 @@ class AsientoGenerador
             'empresa_id'  => $comprobante['empresa_id'],
             'numero'      => $asientos->siguienteNumero((int) $comprobante['empresa_id']),
             'fecha'       => $comprobante['fecha_emision'],
-            'concepto'    => 'Comprobante ' . ($comprobante['numero_comprobante'] ?: ('#' . $comprobante['id'])) . ' — ' . $comprobante['razon_social'],
+            'concepto'    => ! empty($comprobante['concepto'])
+                ? $comprobante['concepto']
+                : 'Comprobante ' . ($comprobante['numero_comprobante'] ?: ('#' . $comprobante['id'])) . ' — ' . $comprobante['razon_social'],
             'origen_tipo' => 'comprobante',
             'origen_id'   => $comprobante['id'],
         ], true);

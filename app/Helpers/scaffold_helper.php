@@ -56,7 +56,10 @@ if (! function_exists('scaffold_campos')) {
                 continue;
             }
 
-            $html .= "<label for=\"{$id}\">{$label}</label>";
+            // title: si el label se trunca con ellipsis en un layout
+            // angosto (ver .carga-entrada en app.src.css), queda el
+            // texto completo en el tooltip nativo.
+            $html .= "<label for=\"{$id}\" title=\"{$label}\">{$label}</label>";
 
             if ($tipo === 'select') {
                 $actual = (string) ($valores[$nombre] ?? '');
@@ -131,8 +134,13 @@ if (! function_exists('scaffold_tabla')) {
      * @param array<string, string>        $columnas campo => label
      * @param list<array<string, mixed>>   $filas
      * @param null|callable(array): string $filaUrl  arma el link de cada fila (ej. editar)
+     * @param bool $abrirEnModal si true, el click de la fila llama a `window.abrirComprobanteModal(url)`
+     *                           en vez de navegar la página entera — usado por el hub Empresa → Período
+     *                           Fiscal para abrir el Super Formulario en un modal de pantalla completa
+     *                           (ver periodo_fiscal/index.php). Si esa función global no existe en la
+     *                           página (todo el resto del sistema), cae al comportamiento de siempre.
      */
-    function scaffold_tabla(array $columnas, array $filas, ?callable $filaUrl = null): string
+    function scaffold_tabla(array $columnas, array $filas, ?callable $filaUrl = null, bool $abrirEnModal = false): string
     {
         if (empty($filas)) {
             return '<div class="empty-note"><b>Todavía no hay nada acá</b>Los elementos que cargues van a aparecer en esta lista.</div>';
@@ -146,7 +154,8 @@ if (! function_exists('scaffold_tabla')) {
 
         foreach ($filas as $fila) {
             $url    = $filaUrl ? $filaUrl($fila) : null;
-            $click  = $url ? ' data-href="' . esc($url, 'attr') . '"' : '';
+            $modal  = $abrirEnModal ? ' data-modal="1"' : '';
+            $click  = $url ? ' data-href="' . esc($url, 'attr') . '"' . $modal : '';
             $html  .= "<tr{$click}>";
             foreach (array_keys($columnas) as $campo) {
                 $html .= '<td>' . esc((string) ($fila[$campo] ?? '')) . '</td>';
@@ -155,7 +164,9 @@ if (! function_exists('scaffold_tabla')) {
         }
 
         $html .= '</tbody></table></div>';
-        $html .= '<script>document.querySelectorAll(".tabla-scaffold tr[data-href]").forEach(function(tr){tr.addEventListener("click",function(){location.href=tr.dataset.href;});});</script>';
+        $html .= '<script>document.querySelectorAll(".tabla-scaffold tr[data-href]").forEach(function(tr){tr.addEventListener("click",function(){'
+            . 'if (tr.dataset.modal && window.abrirComprobanteModal) { window.abrirComprobanteModal(tr.dataset.href); } else { location.href = tr.dataset.href; }'
+            . '});});</script>';
 
         return $html;
     }

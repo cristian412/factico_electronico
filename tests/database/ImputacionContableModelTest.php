@@ -3,7 +3,6 @@
 namespace Tests\Database;
 
 use App\Libraries\TenantContext;
-use App\Models\CategoriaComprobante;
 use App\Models\Empresa;
 use App\Models\Contador;
 use App\Models\ConfiguracionContable;
@@ -23,7 +22,6 @@ final class ImputacionContableModelTest extends CIUnitTestCase
     private int $empresaId;
     private int $cuentaGastosId;
     private int $cuentaCostosId;
-    private int $categoriaServiciosId;
 
     protected function setUp(): void
     {
@@ -35,47 +33,51 @@ final class ImputacionContableModelTest extends CIUnitTestCase
 
         TenantContext::set($contadorId);
 
-        $this->empresaId           = model(Empresa::class)->insert(['contador_id' => $contadorId, 'razon_social' => 'Empresa'], true);
-        $this->cuentaGastosId      = model(CuentaContable::class)->insert(['empresa_id' => $this->empresaId, 'codigo' => '521', 'nombre' => 'Gastos de Administración', 'naturaleza' => 'deudora'], true);
-        $this->cuentaCostosId      = model(CuentaContable::class)->insert(['empresa_id' => $this->empresaId, 'codigo' => '51', 'nombre' => 'Costo de Mercaderías', 'naturaleza' => 'deudora'], true);
-        $this->categoriaServiciosId = model(CategoriaComprobante::class)->insert(['grupo' => 'SERVICIOS', 'nombre' => 'agua'], true);
+        $this->empresaId      = model(Empresa::class)->insert(['contador_id' => $contadorId, 'razon_social' => 'Empresa'], true);
+        $this->cuentaGastosId = model(CuentaContable::class)->insert(['empresa_id' => $this->empresaId, 'codigo' => '521', 'nombre' => 'Gastos de Administración', 'naturaleza' => 'deudora'], true);
+        $this->cuentaCostosId = model(CuentaContable::class)->insert(['empresa_id' => $this->empresaId, 'codigo' => '51', 'nombre' => 'Costo de Mercaderías', 'naturaleza' => 'deudora'], true);
     }
 
-    public function testResuelveLaCuentaEspecificaDeLaCategoria(): void
+    public function testResuelveLaCuentaConfiguradaParaElLibro(): void
     {
         model(ImputacionContable::class)->insert([
             'empresa_id'    => $this->empresaId,
             'tipo_registro' => 'compras',
-            'categoria_id'  => $this->categoriaServiciosId,
             'cuenta_id'     => $this->cuentaGastosId,
         ]);
 
-        $resuelta = model(ImputacionContable::class)->resolverCuenta($this->empresaId, 'compras', $this->categoriaServiciosId);
+        $resuelta = model(ImputacionContable::class)->resolverCuenta($this->empresaId, 'compras');
 
         $this->assertSame($this->cuentaGastosId, $resuelta);
     }
 
-    public function testUsaElDefaultDelLibroSiNoHayImputacionEspecifica(): void
-    {
-        model(ImputacionContable::class)->insert([
-            'empresa_id'    => $this->empresaId,
-            'tipo_registro' => 'compras',
-            'categoria_id'  => null,
-            'cuenta_id'     => $this->cuentaCostosId,
-        ]);
-
-        // una categoría sin mapeo específico cae al default del libro
-        $otraCategoria = model(CategoriaComprobante::class)->insert(['grupo' => 'MERCADERÍAS', 'nombre' => 'Compra de Proveedores'], true);
-        $resuelta      = model(ImputacionContable::class)->resolverCuenta($this->empresaId, 'compras', $otraCategoria);
-
-        $this->assertSame($this->cuentaCostosId, $resuelta);
-    }
-
     public function testSinNingunaImputacionNoResuelveNada(): void
     {
-        $resuelta = model(ImputacionContable::class)->resolverCuenta($this->empresaId, 'ventas', null);
+        $resuelta = model(ImputacionContable::class)->resolverCuenta($this->empresaId, 'ventas');
 
         $this->assertNull($resuelta);
+    }
+
+    public function testGuardarParaEmpresaSeCreaYActualizaSinDuplicar(): void
+    {
+        $imputaciones = model(ImputacionContable::class);
+
+        $imputaciones->guardarParaEmpresa($this->empresaId, 'compras', $this->cuentaGastosId);
+        $imputaciones->guardarParaEmpresa($this->empresaId, 'compras', $this->cuentaCostosId);
+
+        $filas = $imputaciones->where('empresa_id', $this->empresaId)->where('tipo_registro', 'compras')->findAll();
+        $this->assertCount(1, $filas);
+        $this->assertSame($this->cuentaCostosId, (int) $filas[0]['cuenta_id']);
+    }
+
+    public function testGuardarParaEmpresaConCuentaNullaBorraLaFilaExistente(): void
+    {
+        $imputaciones = model(ImputacionContable::class);
+
+        $imputaciones->guardarParaEmpresa($this->empresaId, 'compras', $this->cuentaGastosId);
+        $imputaciones->guardarParaEmpresa($this->empresaId, 'compras', null);
+
+        $this->assertNull($imputaciones->resolverCuenta($this->empresaId, 'compras'));
     }
 
     public function testConfiguracionContableSeCreaYActualizaSinDuplicar(): void

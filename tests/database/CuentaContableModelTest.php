@@ -41,13 +41,24 @@ final class CuentaContableModelTest extends CIUnitTestCase
         return ['contador_id' => $contadorId, 'empresa_id' => $empresaId];
     }
 
-    public function testElNivelSeCalculaSoloDelLargoDelCodigo(): void
+    public function testUnCodigoSinPuntosEsSiempreNivelUno(): void
     {
         $ids = $this->crearContadorYEmpresa('a@test.local');
         TenantContext::set($ids['contador_id']);
 
         $cuentas = model(CuentaContable::class);
-        $id      = $cuentas->insert(['empresa_id' => $ids['empresa_id'], 'codigo' => '11111', 'nombre' => 'Caja', 'naturaleza' => 'deudora'], true);
+        $id      = $cuentas->insert(['empresa_id' => $ids['empresa_id'], 'codigo' => '01', 'nombre' => 'Activo', 'naturaleza' => 'deudora'], true);
+
+        $this->assertSame(1, (int) $cuentas->find($id)['nivel']);
+    }
+
+    public function testElNivelSeCuentaPorSegmentosCuandoElCodigoTienePuntos(): void
+    {
+        $ids = $this->crearContadorYEmpresa('b@test.local');
+        TenantContext::set($ids['contador_id']);
+
+        $cuentas = model(CuentaContable::class);
+        $id      = $cuentas->insert(['empresa_id' => $ids['empresa_id'], 'codigo' => '01.01.03.05.01', 'nombre' => 'IVA - Crédito Fiscal', 'naturaleza' => 'deudora'], true);
 
         $this->assertSame(5, (int) $cuentas->find($id)['nivel']);
     }

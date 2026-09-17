@@ -33,11 +33,22 @@ class CuentaContable extends TenantModel
     protected $beforeInsert = ['setTenantOnInsert', 'calcularNivel'];
     protected $beforeUpdate = ['calcularNivel'];
 
-    /** El nivel es el largo del código — no se tipea, se deriva. */
+    /**
+     * El nivel no se tipea, se deriva del código: es la cantidad de
+     * segmentos separados por punto (01.01.03.05.01 -> nivel 5; un
+     * código sin puntos es siempre nivel 1, sea cual sea su largo —
+     * el plan de cuentas por defecto usa "01", "02"... como códigos de
+     * nivel 1, no dígitos crecientes como el esquema viejo).
+     */
+    public static function nivelDeCodigo(string $codigo): int
+    {
+        return substr_count($codigo, '.') + 1;
+    }
+
     protected function calcularNivel(array $row): array
     {
         if (! empty($row['data']['codigo'])) {
-            $row['data']['nivel'] = strlen((string) $row['data']['codigo']);
+            $row['data']['nivel'] = self::nivelDeCodigo((string) $row['data']['codigo']);
         }
 
         return $row;
@@ -83,7 +94,7 @@ class CuentaContable extends TenantModel
                 'empresa_id'  => $empresaId,
                 'codigo'     => $cuenta['codigo'],
                 'nombre'     => $cuenta['nombre'],
-                'nivel'      => strlen($cuenta['codigo']),
+                'nivel'      => self::nivelDeCodigo($cuenta['codigo']),
                 'naturaleza' => $cuenta['naturaleza'],
                 'asignable'  => $cuenta['asignable'] ? 1 : 0,
             ];

@@ -20,8 +20,9 @@ interface ExtractorFacturaInterface
      *   periodo?: ?string, timbrado?: ?string, numero_comprobante?: ?string,
      *   cliente_ruc?: ?string, cliente_razon_social?: ?string,
      *   gravado_10?: ?int, gravado_5?: ?int, exento?: ?int, total?: ?int,
-     *   condicion_venta?: ?string, medio_generacion?: ?string, error?: string
-     * }
+     *   condicion_venta?: ?string, medio_generacion?: ?string,
+     *   calidad_lectura?: ?string, error?: string
+     * } calidad_lectura es la auto-evaluación del modelo: "alta"|"media"|"baja"
      */
     public function extraer(string $rutaImagenLocal, array $contexto = []): array;
 }

@@ -2,7 +2,6 @@
 
 namespace App\Libraries\Comprobantes;
 
-use App\Models\CategoriaComprobante;
 use App\Models\CuentaContable;
 use App\Models\Empresa;
 use App\Models\FormaPago;
@@ -68,6 +67,15 @@ class CamposComprobante
                 'requerido' => true,
                 'reglas'    => 'required|max_length[255]',
             ],
+            // Texto libre — de qué se trata el comprobante (antes no
+            // había dónde ponerlo). Si se completa, reemplaza el
+            // concepto genérico del asiento generado (ver AsientoGenerador).
+            'concepto' => [
+                'label'       => 'Concepto',
+                'tipo'        => 'text',
+                'placeholder' => 'Ej: Honorarios profesionales de marzo',
+                'reglas'      => 'permit_empty|max_length[255]',
+            ],
             'identificador_tipo' => [
                 'label'    => 'Tipo de identificador',
                 'tipo'     => 'select',
@@ -75,7 +83,9 @@ class CamposComprobante
                 'reglas'   => 'required',
             ],
             'identificador' => [
-                'label'     => 'RUC / CI (contraparte)',
+                // label corto a propósito: con el nombre completo no entraba
+                // el badge de "RUC ✓ ya cargado" al lado (ver cargar.php).
+                'label'     => 'RUC/CI',
                 'tipo'      => 'text',
                 'requerido' => true,
                 'reglas'    => 'required|max_length[20]',
@@ -132,21 +142,12 @@ class CamposComprobante
                 'reglas'     => 'permit_empty|is_natural_no_zero',
                 'opciones'   => static fn () => model(FormaPago::class)->paraSelect(),
             ],
-            'categoria_id' => [
-                'label'      => 'Categoría',
-                // datalist en vez de select: pedido explícito — con ~150
-                // categorías reales, buscar escribiendo es más rápido que
-                // scrollear un <select> (ver scaffold_helper::datalist).
-                'tipo'       => 'datalist',
-                'perteneceA' => CategoriaComprobante::class,
-                'reglas'     => 'permit_empty|is_natural_no_zero',
-                'opciones'   => static fn () => model(CategoriaComprobante::class)->paraSelect(),
-            ],
             'gravado_10' => ['label' => 'Gravado 10%', 'tipo' => 'number', 'reglas' => 'permit_empty|is_natural'],
             // "es una mercadería o un bien de uso" — a qué cuenta del
             // plan de cuentas imputar CADA balde, elegido a mano si
             // hace falta distinguirlos (si se deja vacío, sigue
-            // resolviéndose por categoría — ver AsientoGenerador).
+            // resolviéndose por la cuenta por defecto del libro — ver
+            // AsientoGenerador/ImputacionContable).
             'cuenta_grav_10_id' => [
                 'label'      => 'Cuenta (gravado 10%)',
                 'tipo'       => 'select',
@@ -165,6 +166,29 @@ class CamposComprobante
             'exento' => ['label' => 'Exento', 'tipo' => 'number', 'reglas' => 'permit_empty|is_natural'],
             'cuenta_exenta_id' => [
                 'label'      => 'Cuenta (exento)',
+                'tipo'       => 'select',
+                'perteneceA' => CuentaContable::class,
+                'reglas'     => 'permit_empty|is_natural_no_zero',
+                'opciones'   => $empresaId ? model(CuentaContable::class)->paraSelect($empresaId) : [],
+            ],
+            // Montos de retención (IVA/Renta) que un agente de retención
+            // le retuvo a la empresa en una venta, o que la empresa le
+            // retuvo a un proveedor en una compra — de carga manual,
+            // como en el comprobante de retención real (no se calculan
+            // solos). Ver AsientoGenerador para cómo entran al asiento:
+            // restan de la cuenta de caja/clientes/proveedores y van a
+            // una cuenta de retención aparte, distinta según sea venta
+            // (a favor, activo) o compra (a pagar, pasivo).
+            'retencion_iva' => ['label' => 'Retención IVA', 'tipo' => 'number', 'reglas' => 'permit_empty|is_natural'],
+            'retencion_renta' => ['label' => 'Retención Renta', 'tipo' => 'number', 'reglas' => 'permit_empty|is_natural'],
+            // "[F8] Gast/Inv" de Starsoft: partir la compra entre gasto e
+            // inversión (bien de uso) — solo aplica a compras/egresos
+            // (AsientoGenerador rechaza un monto acá en una venta). Sin
+            // "cuenta por defecto" posible: qué activo fijo es (Rodados,
+            // Muebles y Útiles...) varía comprobante a comprobante.
+            'monto_inversion' => ['label' => 'Monto inversión (activo fijo)', 'tipo' => 'number', 'reglas' => 'permit_empty|is_natural'],
+            'cuenta_inversion_id' => [
+                'label'      => 'Cuenta de inversión',
                 'tipo'       => 'select',
                 'perteneceA' => CuentaContable::class,
                 'reglas'     => 'permit_empty|is_natural_no_zero',

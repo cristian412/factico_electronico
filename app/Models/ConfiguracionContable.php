@@ -14,11 +14,17 @@ class ConfiguracionContable extends TenantModel
         'cuenta_caja_id',
         'cuenta_bancos_id',
         'cuenta_proveedores_id',
+        'cuenta_documentos_por_pagar_id',
         'cuenta_clientes_id',
+        'cuenta_documentos_por_cobrar_id',
         'cuenta_iva_credito_10_id',
         'cuenta_iva_credito_5_id',
         'cuenta_iva_debito_10_id',
         'cuenta_iva_debito_5_id',
+        'cuenta_retencion_iva_ventas_id',
+        'cuenta_retencion_renta_ventas_id',
+        'cuenta_retencion_iva_compras_id',
+        'cuenta_retencion_renta_compras_id',
     ];
 
     protected $useTimestamps = true;

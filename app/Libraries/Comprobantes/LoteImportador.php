@@ -1,0 +1,234 @@
+<?php
+
+namespace App\Libraries\Comprobantes;
+
+use App\Libraries\Bot\ResumenComprobante;
+use App\Libraries\Ocr\OpenAiExtractor;
+use App\Libraries\Pdf\DivisorPdf;
+use App\Libraries\TenantContext;
+use App\Models\Comprobante;
+use App\Models\ComprobanteLote;
+use App\Models\ComprobanteLotePagina;
+use App\Models\TipoComprobante;
+use CodeIgniter\HTTP\Files\UploadedFile;
+
+/**
+ * Orquesta la carga masiva de comprobantes desde un PDF (Empresa →
+ * Período Fiscal, punto 1-2 del pedido): 1 página = 1 comprobante
+ * (decisión confirmada con Cristian), cada página se lee con el mismo
+ * `OpenAiExtractor` que ya usa la carga individual y el bot, y se
+ * clasifica por calidad de lectura.
+ *
+ * Deliberadamente partido en dos pasos, no un `importar()` de punta a
+ * punta — Cristian pidió explícitamente que el usuario vea el estado
+ * de procesamiento en vivo (un PDF de muchas páginas tarda, son N
+ * llamadas reales a GPT-4o en serie). `crearLote()` es la parte
+ * rápida (guardar el PDF, partirlo en imágenes con `pdftoppm`) y
+ * corre sincrónica en el POST de subida; `procesarPagina()` procesa
+ * UNA sola página (la parte lenta) y la maneja el navegador, llamando
+ * una vez por página (ver PeriodoFiscalController::subirPdf()/
+ * procesarPagina() y el JS de periodo_fiscal/index.php) — así se
+ * puede mostrar una barra de progreso real página a página sin
+ * necesitar cola async/cron ni streaming de respuesta.
+ *
+ * Deliberadamente NO genera el asiento contable acá — el comprobante
+ * queda `estado_verificacion = 'pendiente'` y el asiento se genera
+ * recién al aprobar (ver CargaComprobantesController::aprobar()), para
+ * no contabilizar algo que puede terminar rechazado.
+ */
+class LoteImportador
+{
+    /**
+     * Guarda el PDF y lo parte en imágenes (rápido, sin llamadas a IA)
+     * — crea el lote y una fila `comprobantes_lote_paginas` por página,
+     * todas en 'pendiente'.
+     *
+     * @return array{lote_id: int, total_paginas: int, paginas: list<array{id: int, numero_pagina: int}>}
+     */
+    public function crearLote(UploadedFile $archivoPdf, int $empresaId, string $tipoRegistro, string $periodo): array
+    {
+        $contadorId = TenantContext::get();
+        $loteModel  = model(ComprobanteLote::class);
+
+        $loteId = $loteModel->insert([
+            'contador_id'   => $contadorId,
+            'empresa_id'    => $empresaId,
+            'tipo_registro' => $tipoRegistro,
+            'periodo'       => $periodo,
+            'archivo'       => '',
+            'total_paginas' => 0,
+            'estado'        => 'procesando',
+        ], true);
+
+        $carpetaLote = WRITEPATH . 'uploads/comprobantes_lotes/' . $contadorId;
+        if (! is_dir($carpetaLote)) {
+            mkdir($carpetaLote, 0755, true);
+        }
+
+        $nombreArchivo = $loteId . '.pdf';
+        $archivoPdf->move($carpetaLote, $nombreArchivo, true);
+
+        $rutaPdf    = $carpetaLote . '/' . $nombreArchivo;
+        $carpetaTmp = $this->carpetaTmpDe($loteId);
+
+        $imagenes = (new DivisorPdf())->aImagenes($rutaPdf, $carpetaTmp);
+
+        $paginaModel = model(ComprobanteLotePagina::class);
+        $paginas     = [];
+
+        foreach ($imagenes as $i => $rutaImagen) {
+            $numeroPagina = $i + 1;
+            $paginaId     = $paginaModel->insert([
+                'lote_id'       => $loteId,
+                'numero_pagina' => $numeroPagina,
+                'estado'        => 'pendiente',
+            ], true);
+
+            $paginas[] = ['id' => $paginaId, 'numero_pagina' => $numeroPagina];
+        }
+
+        $loteModel->update($loteId, ['archivo' => $nombreArchivo, 'total_paginas' => count($paginas)]);
+
+        return ['lote_id' => $loteId, 'total_paginas' => count($paginas), 'paginas' => $paginas];
+    }
+
+    /**
+     * Procesa UNA página ya partida por crearLote(): la manda a la IA,
+     * clasifica la calidad y crea el comprobante (o marca la página
+     * con error). Se llama una vez por página — ver el docblock de la
+     * clase para por qué está separado de crearLote().
+     *
+     * @return array{estado: 'listo'|'error', calidad_lectura?: string, comprobante_id?: int, error_mensaje?: string}
+     */
+    public function procesarPagina(int $loteId, int $paginaId): array
+    {
+        $loteModel   = model(ComprobanteLote::class);
+        $paginaModel = model(ComprobanteLotePagina::class);
+
+        $lote   = $loteModel->find($loteId);
+        $pagina = $paginaModel->find($paginaId);
+
+        if (! $lote || ! $pagina || (int) $pagina['lote_id'] !== $loteId) {
+            throw new \RuntimeException('Página de lote no encontrada.');
+        }
+
+        $paginaModel->update($paginaId, ['estado' => 'procesando']);
+
+        $rutaImagen = $this->carpetaTmpDe($loteId) . '/pagina-' . $pagina['numero_pagina'] . '.jpg';
+
+        $datos = (new OpenAiExtractor())->extraer($rutaImagen, ['empresas_conocidas' => ResumenComprobante::empresasConocidas()]);
+
+        if (isset($datos['error'])) {
+            $paginaModel->update($paginaId, ['estado' => 'error', 'error_mensaje' => (string) $datos['error']]);
+            $this->cerrarLoteSiTerminado($loteId);
+
+            return ['estado' => 'error', 'error_mensaje' => (string) $datos['error']];
+        }
+
+        $calidad = $this->clasificarCalidad($datos);
+
+        $comprobanteModel = model(Comprobante::class);
+        $comprobanteId    = $comprobanteModel->insert([
+            'empresa_id'          => (int) $lote['empresa_id'],
+            'tipo_comprobante_id' => $this->tipoComprobantePorDefecto(),
+            'tipo_registro'       => $lote['tipo_registro'],
+            'origen'              => 'pdf_lote',
+            'estado_verificacion' => 'pendiente',
+            'calidad_lectura'     => $calidad,
+            'lote_id'             => $loteId,
+            'identificador_tipo'  => 'ruc',
+            'identificador'       => (string) ($datos['identificador'] ?? ''),
+            'razon_social'        => (string) ($datos['razon_social'] ?? ''),
+            'fecha_emision'       => ! empty($datos['fecha_emision']) ? ResumenComprobante::aFechaMysql((string) $datos['fecha_emision']) : date('Y-m-d'),
+            'periodo'             => $lote['periodo'],
+            'timbrado'            => $datos['timbrado'] ?? null,
+            'numero_comprobante'  => $datos['numero_comprobante'] ?? null,
+            'condicion_venta'     => $datos['condicion_venta'] ?? 'contado',
+            'medio_generacion'    => $datos['medio_generacion'] ?? 'preimpreso',
+            'gravado_10'          => (int) ($datos['gravado_10'] ?? 0),
+            'gravado_5'           => (int) ($datos['gravado_5'] ?? 0),
+            'exento'              => (int) ($datos['exento'] ?? 0),
+        ], true);
+
+        // la página rasterizada (la misma imagen que se le mandó a la IA)
+        // queda como la "foto" del comprobante — si no, la verificación
+        // humana no tiene nada para mostrar en el panel de la izquierda.
+        // Mismo patrón/carpeta que CargaComprobantesController::guardarFotoSiVino().
+        $nombreFoto  = $comprobanteId . '.' . (pathinfo($rutaImagen, PATHINFO_EXTENSION) ?: 'jpg');
+        $carpetaFoto = WRITEPATH . 'uploads/comprobantes/' . $lote['contador_id'];
+        if (! is_dir($carpetaFoto)) {
+            mkdir($carpetaFoto, 0755, true);
+        }
+        if (is_file($rutaImagen)) {
+            rename($rutaImagen, $carpetaFoto . '/' . $nombreFoto);
+        }
+        $comprobanteModel->skipValidation(true)->update($comprobanteId, ['foto' => $nombreFoto]);
+
+        $paginaModel->update($paginaId, ['estado' => 'listo', 'comprobante_id' => $comprobanteId]);
+        $this->cerrarLoteSiTerminado($loteId);
+
+        return ['estado' => 'listo', 'calidad_lectura' => $calidad, 'comprobante_id' => $comprobanteId];
+    }
+
+    /** Si ya no queda ninguna página 'pendiente'/'procesando', el lote pasa a 'completado' y se limpia lo que sobró en tmp. */
+    private function cerrarLoteSiTerminado(int $loteId): void
+    {
+        $paginaModel = model(ComprobanteLotePagina::class);
+        $quedan      = $paginaModel->where('lote_id', $loteId)->whereIn('estado', ['pendiente', 'procesando'])->countAllResults();
+
+        if ($quedan === 0) {
+            model(ComprobanteLote::class)->update($loteId, ['estado' => 'completado']);
+            $this->limpiarCarpetaTmp($this->carpetaTmpDe($loteId));
+        }
+    }
+
+    private function carpetaTmpDe(int $loteId): string
+    {
+        return WRITEPATH . 'uploads/comprobantes_lotes/tmp/' . $loteId;
+    }
+
+    /** Borra las imágenes temporales de DivisorPdf — las que sí se usaron ya se movieron a la carpeta de fotos; quedan acá solo las de páginas con error. */
+    private function limpiarCarpetaTmp(string $carpetaTmp): void
+    {
+        foreach (glob($carpetaTmp . '/*') ?: [] as $archivo) {
+            @unlink($archivo);
+        }
+        @rmdir($carpetaTmp);
+    }
+
+    /**
+     * Público (no privado) a propósito, mismo motivo que
+     * OpenAiExtractor::armarPrompt()/parsearRespuesta(): poder probar
+     * esta lógica sin llamar a la red ni a la base.
+     *
+     * @param array{identificador?: ?string, fecha_emision?: ?string, gravado_10?: ?int, gravado_5?: ?int, exento?: ?int, calidad_lectura?: ?string} $datos
+     */
+    public function clasificarCalidad(array $datos): string
+    {
+        $mapaIa  = ['alta' => 'buena', 'media' => 'mediocre', 'baja' => 'mala'];
+        $calidad = $mapaIa[strtolower((string) ($datos['calidad_lectura'] ?? ''))] ?? 'mediocre';
+
+        $montos       = (int) ($datos['gravado_10'] ?? 0) + (int) ($datos['gravado_5'] ?? 0) + (int) ($datos['exento'] ?? 0);
+        $faltaCritico = empty($datos['identificador']) || empty($datos['fecha_emision']) || $montos <= 0;
+
+        return $faltaCritico ? 'mala' : $calidad;
+    }
+
+    /**
+     * La IA de esta pantalla no pregunta "tipo de comprobante" (a
+     * diferencia del form, que lo elige el usuario) — FACTURA es
+     * ampliamente el caso común para comprobantes físicos escaneados,
+     * y queda editable en la verificación humana igual que cualquier
+     * otro campo mal leído.
+     */
+    private function tipoComprobantePorDefecto(): int
+    {
+        $tipo = model(TipoComprobante::class)->where('nombre', 'FACTURA')->first();
+
+        if (! $tipo) {
+            throw new \RuntimeException('No se encontró el tipo de comprobante FACTURA en el catálogo.');
+        }
+
+        return (int) $tipo['id'];
+    }
+}

@@ -198,6 +198,19 @@
   .empty-note{ padding:44px 24px; text-align:center; color:var(--ink-400); font-size:13px; }
   .empty-note b{ display:block; color:var(--ink-700); font-size:14px; margin-bottom:4px; }
 
+  /* ---------- tabla de configuración de cuentas (ej. card "Compras" en
+     configuracion_contable/index.php) — Cuenta/Forma de Pago agrupada
+     por Contado/Crédito con columnas Debe/Haber marcando de qué lado
+     del asiento cae cada cuenta, formato Starsoft pedido explícito. ---------- */
+  .tabla-cuentas-config select{ width:100%; min-width:0; }
+  .tabla-cuentas-config th:nth-child(3), .tabla-cuentas-config th:nth-child(4),
+  .tabla-cuentas-config td.marca{ text-align:center; width:64px; }
+  .tabla-cuentas-config td.marca{ font-weight:700; color:var(--ink-900); font-family:'IBM Plex Mono',monospace; }
+  .tabla-cuentas-config td.indent{ padding-left:38px; color:var(--ink-500); }
+  .tabla-cuentas-config tr.grupo-row td{ padding:10px 18px; background:var(--paper-50); font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-500); }
+  .tabla-cuentas-config tr.subgrupo-row td{ padding:7px 18px 7px 26px; font-size:11.5px; font-weight:600; color:var(--ink-400); background:var(--paper-50); }
+  .tabla-cuentas-config tr.grupo-row:hover, .tabla-cuentas-config tr.subgrupo-row:hover{ background:var(--paper-50); }
+
   /* ---------- form / tabs ---------- */
   .form-card{ background:var(--paper-0); border:1px solid var(--line); border-radius:var(--radius-l); box-shadow:var(--shadow-1); max-width:820px; }
   .tabs{ display:flex; border-bottom:1px solid var(--line); padding:0 18px; overflow-x:auto; }
@@ -219,14 +232,14 @@
   .field input:focus, .field select:focus{
     border-color:var(--accent);
     outline:none;
-    background:color-mix(in srgb, var(--accent) 16%, var(--paper-0));
+    background:color-mix(in srgb, var(--accent) 26%, var(--paper-0));
     /* inset simula un borde de 2px sin correr el layout (el elemento ya
        tiene 1px de borde real) + un anillo bien ancho afuera — pedido
        explícito: "más visible", el cambio sutil de antes no alcanzaba. */
-    box-shadow:inset 0 0 0 1px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent);
+    box-shadow:inset 0 0 0 2px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent);
   }
   .field input:read-only{ background:var(--paper-50); color:var(--ink-500); }
-  .field input:read-only:focus{ background:color-mix(in srgb, var(--accent) 16%, var(--paper-50)); }
+  .field input:read-only:focus{ background:color-mix(in srgb, var(--accent) 26%, var(--paper-50)); }
   /* el foco en un checkbox era invisible (el box-shadow de arriba no se
      nota sobre un cuadradito de 16px) — pedido explícito: que se vea. */
   .field-checkbox:has(input:focus){ background:color-mix(in srgb, var(--accent) 18%, transparent); border-radius:var(--radius-s); }
@@ -273,12 +286,24 @@
      cada panel maneja su propio overflow con min-height:0 (el truco de
      siempre para que un hijo de grid/flex pueda encogerse y scrollear
      en vez de estirar al padre). */
-  .carga-grid{ display:grid; grid-template-columns:minmax(300px,420px) 1fr; gap:18px; align-items:stretch; height:calc(100vh - 198px); min-height:420px; }
+  /* mitad y mitad por defecto (pedido explícito), con un divisor
+     arrastrable en el medio (ver #cargaResizer en cargar.php) que pisa
+     estas dos variables en JS al arrastrar. fr, no %, para que el
+     ancho fijo del divisor (6px) no desborde el grid. */
+  .carga-grid{ display:grid; grid-template-columns:var(--carga-izq, 1fr) 6px var(--carga-der, 1fr); gap:14px; align-items:stretch; height:calc(100vh - 198px); min-height:420px; }
   .carga-grid-sin-titulo{ height:calc(100vh - 152px); } /* sin .page-head arriba (ver cargar.php) — recupera ese espacio */
-  @media (max-width:900px){ .carga-grid{ grid-template-columns:1fr; height:auto; } }
+  @media (max-width:900px){ .carga-grid{ grid-template-columns:1fr; height:auto; } .carga-resizer{ display:none; } }
+
+  .carga-resizer{ align-self:stretch; width:100%; min-width:6px; border-radius:3px; background:var(--line-strong); cursor:col-resize; position:relative; }
+  .carga-resizer:hover, .carga-resizer.dragging{ background:var(--accent); }
+  .carga-resizer::before{ content:""; position:absolute; top:0; bottom:0; left:-6px; right:-6px; } /* zona de agarre más ancha que la barra visible */
   .carga-empresa-activa{ display:flex; flex-direction:column; gap:2px; padding-right:14px; border-right:1px solid var(--line); justify-content:center; }
   .carga-empresa-activa b{ font-size:13px; color:var(--ink-900); white-space:nowrap; }
-  .foto-panel{ background:var(--paper-0); border:1px solid var(--line); border-radius:var(--radius-l); box-shadow:var(--shadow-1); padding:16px; display:flex; flex-direction:column; min-height:0; }
+  /* min-width:0 a propósito — sin esto, un ítem de grid con fr no se
+     achica más allá del ancho mínimo de su contenido (el clásico "mi
+     grid item no se achica"), lo que hacía que el divisor arrastrable
+     se sintiera trabado/saltara en vez de seguir el mouse. */
+  .foto-panel{ background:var(--paper-0); border:1px solid var(--line); border-radius:var(--radius-l); box-shadow:var(--shadow-1); padding:16px; display:flex; flex-direction:column; min-height:0; min-width:0; }
   .foto-toolbar{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; flex:none; }
   .foto-viewport{ flex:1; min-height:0; overflow:auto; border:1px solid var(--line); border-radius:var(--radius-m); background:var(--paper-50); display:flex; align-items:flex-start; justify-content:center; }
   .foto-viewport[hidden], .foto-placeholder[hidden]{ display:none; }
@@ -289,17 +314,68 @@
   .foto-placeholder:hover{ border-color:var(--accent); color:var(--ink-700); }
   .foto-sliders{ flex:none; margin-top:12px; }
   .foto-panel #ocrEstado{ flex:none; }
-  .carga-form-card{ display:flex; flex-direction:column; min-height:0; background:var(--paper-0); border:1px solid var(--line); border-radius:var(--radius-l); box-shadow:var(--shadow-1); }
-  .carga-contexto{ flex:none; display:flex; flex-wrap:wrap; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); background:var(--paper-50); border-radius:var(--radius-l) var(--radius-l) 0 0; }
+  .carga-form-card{ display:flex; flex-direction:column; min-height:0; min-width:0; background:var(--paper-0); border:1px solid var(--line); border-radius:var(--radius-l); box-shadow:var(--shadow-1); }
+  /* fondo del contexto según el libro (tipo_registro) — pedido explícito
+     para distinguir de un vistazo en qué libro se está cargando, ya que
+     acá arriba NO se limpia entre un comprobante y el siguiente (ver
+     cargar.php: actualizarColorContexto()). Reusa los tokens de estado
+     que ya existen (con su variante dark) en vez de inventar colores
+     nuevos. */
+  .carga-contexto{ flex:none; display:flex; flex-wrap:wrap; gap:8px 12px; padding:9px 18px; border-bottom:1px solid var(--line); background:var(--paper-50); border-radius:var(--radius-l) var(--radius-l) 0 0; transition:background-color .15s ease; }
+  .carga-contexto.tipo-compras{ background:var(--warn-soft); }
+  .carga-contexto.tipo-ventas{ background:var(--ok-soft); }
+  .carga-contexto.tipo-ingresos{ background:var(--accent-soft); }
+  .carga-contexto.tipo-egresos{ background:var(--danger-soft); }
   .carga-contexto .field{ min-width:140px; flex:1; gap:3px; }
   .carga-contexto .field label{ font-size:11px; }
-  .carga-entrada{ flex:1; min-height:0; overflow-y:auto; padding:16px 18px; }
-  .carga-entrada .field-grid{ grid-template-columns:repeat(4, 1fr); gap:12px 14px; }
-  @media (max-width:1100px){ .carga-entrada .field-grid{ grid-template-columns:repeat(3, 1fr); } }
-  @media (max-width:900px){ .carga-entrada .field-grid{ grid-template-columns:1fr 1fr; } }
-  .total-preview{ display:flex; align-items:baseline; justify-content:space-between; background:var(--paper-50); border:1px solid var(--line); border-radius:var(--radius-m); padding:10px 14px; margin-bottom:12px; }
+  .carga-entrada{ flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; padding:11px 18px; display:flex; flex-direction:column; gap:8px; }
+  .carga-entrada .field{ gap:3px; }
+  /* auto-fit/minmax en vez de columnas fijas + @media: @media reacciona
+     al ancho del VIEWPORT, no al de este panel — con el divisor
+     arrastrable (#cargaResizer) el panel del formulario puede quedar
+     angosto en una pantalla ancha (viewport grande, panel chico) y los
+     breakpoints por viewport no se enteraban, así que las 6 columnas
+     fijas desbordaban con scroll horizontal. auto-fit mide el
+     contenedor real, no el viewport, y nunca deja un campo más angosto
+     que 150px — recalcula solo cuántas entran por fila. */
+  .carga-entrada .field-grid{ grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px 12px; }
+  .carga-entrada .field input, .carga-entrada .field select{ padding:7px 9px; }
+  /* labels de una sola línea a propósito: con 6 columnas por fila no
+     entra "Razón social (contraparte)"/"Cuenta (gravado 10%)" completo
+     sin partirse en dos — eso era lo que forzaba el scroll vertical del
+     panel entero por una sola fila más alta. Se trunca con "…" y el
+     texto completo queda en el title (tooltip), no se acorta el label
+     de verdad porque lo comparte el CRUD genérico (ver CamposComprobante).
+     El label es flex y solo .field-label-text trunca — así un badge
+     (ver setBadge() en cargar.php, ej. "RUC ✓ ya cargado") que se agrega
+     adentro del <label> queda siempre visible en vez de comérselo la
+     misma elipsis del texto (bug real: el badge quedaba recortado junto
+     con el label). */
+  .carga-entrada .field label, .carga-contexto .field label{ display:flex; align-items:center; min-width:0; }
+  .carga-entrada .field label .field-label-text, .carga-contexto .field label .field-label-text{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .total-preview{ display:flex; align-items:baseline; justify-content:space-between; background:var(--paper-50); border:1px solid var(--line); border-radius:var(--radius-m); padding:6px 14px; }
   .total-preview .monto{ font-family:'IBM Plex Mono',monospace; font-size:17px; font-weight:700; color:var(--ink-900); }
-  .field-badge{ margin-left:6px; }
+  .field-badge{ margin-left:6px; flex:none; }
+  /* Los 5 checkbox (Afecta IVA/IRE/IRP, Moneda extranjera, No imputa) NO
+     van en .field-grid: cada uno ahí ocupaba una celda entera del ancho
+     de un <select>, para un toggle que en realidad mide 20px — eso solo
+     empujaba todo lo de abajo y era la causa real del scroll vertical
+     (ver cargar.php: se separan de $camposEntrada/$campos ANTES de
+     armar el grid). Acá van en una sola fila angosta, sueltos y con
+     wrap por si el panel es angosto. */
+  .carga-flags{ flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:6px 22px; padding-top:7px; border-top:1px solid var(--line); }
+  .carga-flags .field-checkbox{ gap:6px; }
+
+  /* ---------- modo embed: el Super Formulario dentro del modal de pantalla
+     completa del hub Empresa → Período Fiscal (ver periodo_fiscal/index.php,
+     layout/embed.php). Pedido explícito de Cristian: mitad izquierda la
+     foto, mitad derecha el formulario, sin sidebar/topbar — como la
+     pantalla de carga del sistema legacy. body.embed es el layout SIN
+     shell (embed.php), así que acá no hay .shell/.content que pisar. */
+  body.embed{ margin:0; }
+  body.embed .carga-grid{ height:100vh; min-height:0; } /* el ancho ya es 1fr/1fr por defecto (ver .carga-grid) */
+  body.embed .foto-panel{ border-radius:0; border:none; border-right:1px solid var(--line); box-shadow:none; }
+  body.embed .carga-form-card{ border-radius:0; border:none; box-shadow:none; }
 
   /* ---------- auth (login / registro) — sin shell, pantalla propia ---------- */
   .auth-page{ min-height:100vh; display:flex; align-items:center; justify-content:center; padding:32px 20px; background:radial-gradient(ellipse 900px 600px at 50% -10%, color-mix(in srgb, var(--brand) 8%, var(--paper-50)) 0%, var(--paper-50) 55%); }

@@ -28,11 +28,13 @@ $routes->group('empresas', ['filter' => 'auth'], static function ($routes) {
 $routes->group('comprobantes', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'ComprobantesController::index');
     $routes->post('(:num)/eliminar', 'ComprobantesController::eliminar/$1');
+    $routes->post('(:num)/anular', 'ComprobantesController::anular/$1');
 
     $routes->get('nuevo', 'CargaComprobantesController::nuevo');
     $routes->post('/', 'CargaComprobantesController::crear');
     $routes->get('(:num)/editar', 'CargaComprobantesController::editar/$1');
     $routes->post('(:num)', 'CargaComprobantesController::actualizar/$1');
+    $routes->post('(:num)/rechazar', 'CargaComprobantesController::rechazar/$1');
     $routes->get('(:num)/foto', 'CargaComprobantesController::foto/$1');
     $routes->post('ocr', 'CargaComprobantesController::ocr');
     $routes->get('consultar-identificador/(:segment)', 'CargaComprobantesController::identificador/$1');
@@ -53,11 +55,17 @@ $routes->group('documentos', ['filter' => 'auth'], static function ($routes) {
 $routes->group('empresas/(:num)/cuentas', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'CuentaContableController::index/$1');
     $routes->post('plantilla', 'CuentaContableController::cargarPlantilla/$1');
+    $routes->get('importar', 'CuentaContableController::importar/$1');
+    $routes->get('importar/plantilla-csv', 'CuentaContableController::plantillaCsv/$1');
+    $routes->post('importar', 'CuentaContableController::analizarImportacion/$1');
+    $routes->get('importar/vista-previa', 'CuentaContableController::vistaPreviaImportacion/$1');
+    $routes->post('importar/confirmar', 'CuentaContableController::confirmarImportacion/$1');
     $routes->get('nuevo', 'CuentaContableController::nuevo/$1');
     $routes->post('/', 'CuentaContableController::crear/$1');
     $routes->get('(:num)/editar', 'CuentaContableController::editar/$1/$2');
     $routes->post('(:num)', 'CuentaContableController::actualizar/$1/$2');
     $routes->post('(:num)/eliminar', 'CuentaContableController::eliminar/$1/$2');
+    $routes->post('vaciar', 'CuentaContableController::vaciar/$1');
 });
 
 $routes->group('empresas/(:num)/timbrados', ['filter' => 'auth'], static function ($routes) {
@@ -71,9 +79,10 @@ $routes->group('empresas/(:num)/timbrados', ['filter' => 'auth'], static functio
 
 $routes->group('empresas/(:num)/configuracion-contable', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'ConfiguracionContableController::index/$1');
-    $routes->post('/', 'ConfiguracionContableController::guardar/$1');
-    $routes->post('imputaciones', 'ConfiguracionContableController::crearImputacion/$1');
-    $routes->post('imputaciones/(:num)/eliminar', 'ConfiguracionContableController::eliminarImputacion/$1/$2');
+    $routes->post('venta', 'ConfiguracionContableController::guardarVenta/$1');
+    $routes->post('compras', 'ConfiguracionContableController::guardarCompras/$1');
+    $routes->post('defaults', 'ConfiguracionContableController::guardarDefaults/$1');
+    $routes->post('imputaciones', 'ConfiguracionContableController::guardarImputaciones/$1');
 });
 
 $routes->group('empresas/(:num)', ['filter' => 'auth'], static function ($routes) {
@@ -81,6 +90,13 @@ $routes->group('empresas/(:num)', ['filter' => 'auth'], static function ($routes
     $routes->get('libro-mayor', 'LibrosContablesController::mayor/$1');
     $routes->get('balance', 'LibrosContablesController::balance/$1');
     $routes->get('resultados', 'LibrosContablesController::resultados/$1');
+});
+
+$routes->group('empresas/(:num)/periodo/(:segment)', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'PeriodoFiscalController::index/$1/$2');
+    $routes->post('pdf', 'PeriodoFiscalController::subirPdf/$1/$2');
+    $routes->post('lote/(:num)/pagina/(:num)', 'PeriodoFiscalController::procesarPagina/$1/$2/$3/$4');
+    $routes->post('marangatu', 'PeriodoFiscalController::importarMarangatu/$1/$2');
 });
 
 $routes->group('cobros', ['filter' => 'auth'], static function ($routes) {

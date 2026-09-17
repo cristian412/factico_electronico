@@ -4,8 +4,10 @@ namespace App\Controllers;
 
 use App\Controllers\Crud\CrudController;
 use App\Libraries\Comprobantes\CamposComprobante;
+use App\Models\Asiento;
 use App\Models\Empresa;
 use App\Models\Comprobante;
+use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
 use Psr\Log\LoggerInterface;
@@ -75,5 +77,35 @@ class ComprobantesController extends CrudController
             // sin esto, "Cargar comprobante" tirado desde un listado sin filtro rompía con 404.
             'botonNuevoUrl' => $empresaId ? site_url($this->ruta . '/nuevo?empresa_id=' . $empresaId) : null,
         ]);
+    }
+
+    /**
+     * "Anular Factura" de Starsoft — a diferencia de eliminar() (heredado
+     * de CrudController, borra el comprobante en sí), esto deja el
+     * comprobante como está pero revierte su asiento: lo soft-elimina
+     * (Asiento ya usa useSoftDeletes, y los 4 reportes de
+     * LibrosContablesController ya filtran deleted_at IS NULL — no hace
+     * falta tocar nada ahí) y marca estado=anulado para que no se
+     * regenere solo la próxima vez que se edite y guarde el comprobante.
+     */
+    public function anular($id)
+    {
+        $fila = model(Comprobante::class)->find($id);
+
+        if (! $fila) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        if ($fila['estado'] === 'anulado') {
+            return redirect()->back()->with('error', 'Ese comprobante ya está anulado.');
+        }
+
+        if ($fila['asiento_id']) {
+            model(Asiento::class)->delete($fila['asiento_id']);
+        }
+
+        model(Comprobante::class)->skipValidation(true)->update($id, ['estado' => 'anulado', 'asiento_id' => null]);
+
+        return redirect()->back()->with('success', 'Comprobante anulado' . ($fila['asiento_id'] ? ' y su asiento contable revertido.' : '.'));
     }
 }

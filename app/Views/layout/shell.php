@@ -88,6 +88,10 @@
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 2.5h10v15l-2-1.3-1.6 1.3-1.6-1.3-1.6 1.3-1.6-1.3-1.6 1.3v-15Z"/><path d="M7.2 6.5h5.6M7.2 9.3h5.6M7.2 12.1h3.4"/></svg>
           <span class="sb-label">Comprobantes</span>
         </a>
+        <a class="nav-item <?= $activeNav === 'periodo-fiscal' ? 'active' : '' ?>" href="<?= site_url('empresas/' . $empresaId . '/periodo/' . date('Y-m')) ?>">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="14" height="13" rx="1.5"/><path d="M3 7.5h14M6.5 2.5v3M13.5 2.5v3"/><path d="M6.5 11l1.8 1.8L11 10"/></svg>
+          <span class="sb-label">Período fiscal</span>
+        </a>
         <a class="nav-item <?= $activeNav === 'documentos' ? 'active' : '' ?>" href="<?= site_url('documentos') . '?empresa_id=' . $empresaId ?>">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 2.5h6l3 3v12h-9Z"/><path d="M12 2.5v3h3"/></svg>
           <span class="sb-label">Documentos</span>
@@ -105,7 +109,7 @@
         </div>
         <div class="accordion-body" id="contabBody" <?= $contabAbierta ? '' : 'hidden' ?>>
           <a class="nav-item <?= $activeNav === 'cuentas' ? 'active' : '' ?>" href="<?= site_url('empresas/' . $empresaId . '/cuentas') ?>">Plan de cuentas</a>
-          <a class="nav-item <?= $activeNav === 'configuracion-contable' ? 'active' : '' ?>" href="<?= site_url('empresas/' . $empresaId . '/configuracion-contable') ?>">Configuración contable</a>
+          <a class="nav-item <?= $activeNav === 'configuracion-contable' ? 'active' : '' ?>" href="<?= site_url('empresas/' . $empresaId . '/configuracion-contable') ?>">Configuración de carga</a>
           <a class="nav-item <?= $activeNav === 'diario' ? 'active' : '' ?>" href="<?= site_url('empresas/' . $empresaId . '/libro-diario') ?>">Libro diario</a>
           <a class="nav-item <?= $activeNav === 'mayor' ? 'active' : '' ?>" href="<?= site_url('empresas/' . $empresaId . '/libro-mayor') ?>">Libro mayor</a>
           <a class="nav-item <?= $activeNav === 'balance' ? 'active' : '' ?>" href="<?= site_url('empresas/' . $empresaId . '/balance') ?>">Balance</a>

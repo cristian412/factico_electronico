@@ -92,7 +92,7 @@ final class AsientoGeneradorTest extends CIUnitTestCase
             'cuenta_iva_credito_10_id' => $this->cuentaIvaCredito10Id,
         ]);
         model(ImputacionContable::class)->insert([
-            'empresa_id' => $this->empresaId, 'tipo_registro' => 'compras', 'categoria_id' => null, 'cuenta_id' => $this->cuentaGastoId,
+            'empresa_id' => $this->empresaId, 'tipo_registro' => 'compras', 'cuenta_id' => $this->cuentaGastoId,
         ]);
 
         // 110.000 con IVA 10% "por dentro": iva = 110000/11 = 10000, neto = 100000
@@ -126,7 +126,7 @@ final class AsientoGeneradorTest extends CIUnitTestCase
             'cuenta_iva_debito_10_id' => $this->cuentaIvaDebito10Id,
         ]);
         model(ImputacionContable::class)->insert([
-            'empresa_id' => $this->empresaId, 'tipo_registro' => 'ventas', 'categoria_id' => null, 'cuenta_id' => $this->cuentaVentasId,
+            'empresa_id' => $this->empresaId, 'tipo_registro' => 'ventas', 'cuenta_id' => $this->cuentaVentasId,
         ]);
 
         $comprobante = $this->comprobante(['tipo_registro' => 'ventas', 'condicion_venta' => 'contado', 'gravado_10' => 55000]);
@@ -143,7 +143,7 @@ final class AsientoGeneradorTest extends CIUnitTestCase
         $this->assertSame(50000, (int) $porCuenta[$this->cuentaVentasId]['haber']);
     }
 
-    public function testFallaSiNoHayImputacionParaLaCategoria(): void
+    public function testFallaSiNoHayCuentaPorDefectoConfiguradaParaElLibro(): void
     {
         model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, ['cuenta_proveedores_id' => $this->cuentaProveedoresId]);
 
@@ -157,7 +157,8 @@ final class AsientoGeneradorTest extends CIUnitTestCase
     /**
      * "Es una mercadería o un bien de uso" — el pedido explícito de
      * Cristian: poder repartir un mismo comprobante entre dos cuentas
-     * distintas (una por balde de monto), sin depender de la categoría.
+     * distintas (una por balde de monto), sin depender de la cuenta por
+     * defecto del libro.
      */
     public function testUnaCuentaElegidaAManoPorBaldeGeneraLineasSeparadas(): void
     {
@@ -166,7 +167,8 @@ final class AsientoGeneradorTest extends CIUnitTestCase
             'cuenta_iva_credito_10_id' => $this->cuentaIvaCredito10Id,
         ]);
         // OJO: sin ninguna ImputacionContable configurada — la elección
-        // manual por balde tiene que alcanzar sola, sin categoría.
+        // manual por balde tiene que alcanzar sola, sin la cuenta por
+        // defecto del libro.
         $cuentaMercaderia = $this->cuenta('511', 'Costo de Mercaderías', 'deudora');
         $cuentaBienUso    = $this->cuenta('131', 'Bienes de Uso', 'deudora');
 
@@ -194,6 +196,210 @@ final class AsientoGeneradorTest extends CIUnitTestCase
         $this->assertSame($sumaDebe, $sumaHaber);
     }
 
+    /**
+     * Retención en una compra: la empresa es quien retiene, así que lo
+     * retenido queda a PAGAR (pasivo) — el proveedor cobra menos, la
+     * empresa le debe esa plata a la SET.
+     */
+    public function testCompraConRetencionRestaDelNetoAProveedoresYVaAPasivo(): void
+    {
+        $cuentaRetIva   = $this->cuenta('2123', 'Retenciones IVA a Pagar', 'acreedora');
+        $cuentaRetRenta = $this->cuenta('2124', 'Retenciones Renta a Pagar', 'acreedora');
+
+        model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, [
+            'cuenta_proveedores_id'              => $this->cuentaProveedoresId,
+            'cuenta_iva_credito_10_id'           => $this->cuentaIvaCredito10Id,
+            'cuenta_retencion_iva_compras_id'    => $cuentaRetIva,
+            'cuenta_retencion_renta_compras_id'  => $cuentaRetRenta,
+        ]);
+        model(ImputacionContable::class)->insert([
+            'empresa_id' => $this->empresaId, 'tipo_registro' => 'compras', 'cuenta_id' => $this->cuentaGastoId,
+        ]);
+
+        // total 110.000 (neto 100.000 + IVA 10.000), retienen 3.000 de IVA y 2.000 de Renta
+        $comprobante = $this->comprobante(['gravado_10' => 110000, 'retencion_iva' => 3000, 'retencion_renta' => 2000]);
+
+        $resultado = (new AsientoGenerador())->generarDesdeComprobante($comprobante);
+
+        $this->assertTrue($resultado['ok'], $resultado['motivo'] ?? '');
+
+        $detalles  = model(AsientoDetalle::class)->where('asiento_id', $resultado['asiento_id'])->findAll();
+        $porCuenta = array_column($detalles, null, 'cuenta_id');
+
+        $this->assertSame(100000, (int) $porCuenta[$this->cuentaGastoId]['debe']);
+        $this->assertSame(10000, (int) $porCuenta[$this->cuentaIvaCredito10Id]['debe']);
+        $this->assertSame(105000, (int) $porCuenta[$this->cuentaProveedoresId]['haber']); // 110.000 - 5.000 retenido
+        $this->assertSame(3000, (int) $porCuenta[$cuentaRetIva]['haber']);
+        $this->assertSame(2000, (int) $porCuenta[$cuentaRetRenta]['haber']);
+
+        $sumaDebe  = array_sum(array_column($detalles, 'debe'));
+        $sumaHaber = array_sum(array_column($detalles, 'haber'));
+        $this->assertSame($sumaDebe, $sumaHaber);
+        $this->assertSame(110000, $sumaDebe);
+    }
+
+    /**
+     * Retención en una venta: un agente de retención le retiene a la
+     * empresa, así que lo retenido queda A FAVOR (activo) — la empresa
+     * cobra menos, pero tiene un crédito contra la SET por esa plata.
+     */
+    public function testVentaConRetencionRestaDelNetoCobradoYVaAActivo(): void
+    {
+        $cuentaRetIva = $this->cuenta('11311', 'Retenciones IVA a Favor', 'deudora');
+
+        model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, [
+            'cuenta_clientes_id'               => $this->cuentaClientesId,
+            'cuenta_iva_debito_10_id'          => $this->cuentaIvaDebito10Id,
+            'cuenta_retencion_iva_ventas_id'   => $cuentaRetIva,
+        ]);
+        model(ImputacionContable::class)->insert([
+            'empresa_id' => $this->empresaId, 'tipo_registro' => 'ventas', 'cuenta_id' => $this->cuentaVentasId,
+        ]);
+
+        $comprobante = $this->comprobante(['tipo_registro' => 'ventas', 'condicion_venta' => 'credito', 'gravado_10' => 110000, 'retencion_iva' => 3000]);
+
+        $resultado = (new AsientoGenerador())->generarDesdeComprobante($comprobante);
+
+        $this->assertTrue($resultado['ok'], $resultado['motivo'] ?? '');
+
+        $detalles  = model(AsientoDetalle::class)->where('asiento_id', $resultado['asiento_id'])->findAll();
+        $porCuenta = array_column($detalles, null, 'cuenta_id');
+
+        $this->assertSame(107000, (int) $porCuenta[$this->cuentaClientesId]['debe']); // 110.000 - 3.000 retenido
+        $this->assertSame(3000, (int) $porCuenta[$cuentaRetIva]['debe']);
+        $this->assertSame(10000, (int) $porCuenta[$this->cuentaIvaDebito10Id]['haber']);
+        $this->assertSame(100000, (int) $porCuenta[$this->cuentaVentasId]['haber']);
+
+        $sumaDebe  = array_sum(array_column($detalles, 'debe'));
+        $sumaHaber = array_sum(array_column($detalles, 'haber'));
+        $this->assertSame($sumaDebe, $sumaHaber);
+    }
+
+    public function testFallaSiLaRetencionSuperaElTotal(): void
+    {
+        model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, [
+            'cuenta_proveedores_id'    => $this->cuentaProveedoresId,
+            'cuenta_iva_credito_10_id' => $this->cuentaIvaCredito10Id,
+        ]);
+        model(ImputacionContable::class)->insert([
+            'empresa_id' => $this->empresaId, 'tipo_registro' => 'compras', 'cuenta_id' => $this->cuentaGastoId,
+        ]);
+
+        $comprobante = $this->comprobante(['gravado_10' => 110000, 'retencion_iva' => 999999]);
+        $resultado   = (new AsientoGenerador())->generarDesdeComprobante($comprobante);
+
+        $this->assertFalse($resultado['ok']);
+        $this->assertStringContainsString('retenciones', $resultado['motivo']);
+    }
+
+    public function testFallaSiHayRetencionSinCuentaConfigurada(): void
+    {
+        model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, [
+            'cuenta_proveedores_id'    => $this->cuentaProveedoresId,
+            'cuenta_iva_credito_10_id' => $this->cuentaIvaCredito10Id,
+        ]);
+        model(ImputacionContable::class)->insert([
+            'empresa_id' => $this->empresaId, 'tipo_registro' => 'compras', 'cuenta_id' => $this->cuentaGastoId,
+        ]);
+
+        $comprobante = $this->comprobante(['gravado_10' => 110000, 'retencion_iva' => 3000]);
+        $resultado   = (new AsientoGenerador())->generarDesdeComprobante($comprobante);
+
+        $this->assertFalse($resultado['ok']);
+        $this->assertStringContainsString('retención', $resultado['motivo']);
+    }
+
+    /**
+     * "[F8] Gast/Inv" de Starsoft: partir una misma compra entre gasto e
+     * inversión (bien de uso). Se descuenta del balde de gravado_10 y se
+     * suma como una línea aparte a la cuenta de activo elegida, sin
+     * tocar el resto del asiento.
+     */
+    public function testMontoDeInversionSeDescuentaDelBaldeYVaAUnaCuentaAparte(): void
+    {
+        model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, [
+            'cuenta_proveedores_id'    => $this->cuentaProveedoresId,
+            'cuenta_iva_credito_10_id' => $this->cuentaIvaCredito10Id,
+        ]);
+        model(ImputacionContable::class)->insert([
+            'empresa_id' => $this->empresaId, 'tipo_registro' => 'compras', 'cuenta_id' => $this->cuentaGastoId,
+        ]);
+        $cuentaActivoFijo = $this->cuenta('1212', 'Rodados', 'deudora');
+
+        // 110.000 con IVA 10% -> neto 100.000; de eso, 30.000 es inversión (activo fijo)
+        $comprobante = $this->comprobante(['gravado_10' => 110000, 'monto_inversion' => 30000, 'cuenta_inversion_id' => $cuentaActivoFijo]);
+
+        $resultado = (new AsientoGenerador())->generarDesdeComprobante($comprobante);
+
+        $this->assertTrue($resultado['ok'], $resultado['motivo'] ?? '');
+
+        $detalles  = model(AsientoDetalle::class)->where('asiento_id', $resultado['asiento_id'])->findAll();
+        $porCuenta = array_column($detalles, null, 'cuenta_id');
+
+        $this->assertSame(70000, (int) $porCuenta[$this->cuentaGastoId]['debe']); // 100.000 - 30.000
+        $this->assertSame(30000, (int) $porCuenta[$cuentaActivoFijo]['debe']);
+        $this->assertSame(10000, (int) $porCuenta[$this->cuentaIvaCredito10Id]['debe']);
+        $this->assertSame(110000, (int) $porCuenta[$this->cuentaProveedoresId]['haber']);
+
+        $sumaDebe  = array_sum(array_column($detalles, 'debe'));
+        $sumaHaber = array_sum(array_column($detalles, 'haber'));
+        $this->assertSame($sumaDebe, $sumaHaber);
+    }
+
+    public function testFallaSiElMontoDeInversionNoTieneCuentaElegida(): void
+    {
+        model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, [
+            'cuenta_proveedores_id'    => $this->cuentaProveedoresId,
+            'cuenta_iva_credito_10_id' => $this->cuentaIvaCredito10Id,
+        ]);
+        model(ImputacionContable::class)->insert([
+            'empresa_id' => $this->empresaId, 'tipo_registro' => 'compras', 'cuenta_id' => $this->cuentaGastoId,
+        ]);
+
+        $comprobante = $this->comprobante(['gravado_10' => 110000, 'monto_inversion' => 30000]);
+        $resultado   = (new AsientoGenerador())->generarDesdeComprobante($comprobante);
+
+        $this->assertFalse($resultado['ok']);
+        $this->assertStringContainsString('inversión', $resultado['motivo']);
+    }
+
+    public function testFallaSiElMontoDeInversionSuperaElNetoImputable(): void
+    {
+        model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, [
+            'cuenta_proveedores_id'    => $this->cuentaProveedoresId,
+            'cuenta_iva_credito_10_id' => $this->cuentaIvaCredito10Id,
+        ]);
+        model(ImputacionContable::class)->insert([
+            'empresa_id' => $this->empresaId, 'tipo_registro' => 'compras', 'cuenta_id' => $this->cuentaGastoId,
+        ]);
+        $cuentaActivoFijo = $this->cuenta('1212', 'Rodados', 'deudora');
+
+        // neto imputable es 100.000 (110.000 con IVA 10% adentro) — pedir 200.000 de inversión no puede
+        $comprobante = $this->comprobante(['gravado_10' => 110000, 'monto_inversion' => 200000, 'cuenta_inversion_id' => $cuentaActivoFijo]);
+        $resultado   = (new AsientoGenerador())->generarDesdeComprobante($comprobante);
+
+        $this->assertFalse($resultado['ok']);
+        $this->assertStringContainsString('neto imputable', $resultado['motivo']);
+    }
+
+    public function testFallaSiHayMontoDeInversionEnUnaVenta(): void
+    {
+        model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, [
+            'cuenta_caja_id'          => $this->cuentaCajaId,
+            'cuenta_iva_debito_10_id' => $this->cuentaIvaDebito10Id,
+        ]);
+        model(ImputacionContable::class)->insert([
+            'empresa_id' => $this->empresaId, 'tipo_registro' => 'ventas', 'cuenta_id' => $this->cuentaVentasId,
+        ]);
+        $cuentaActivoFijo = $this->cuenta('1212', 'Rodados', 'deudora');
+
+        $comprobante = $this->comprobante(['tipo_registro' => 'ventas', 'condicion_venta' => 'contado', 'gravado_10' => 55000, 'monto_inversion' => 10000, 'cuenta_inversion_id' => $cuentaActivoFijo]);
+        $resultado   = (new AsientoGenerador())->generarDesdeComprobante($comprobante);
+
+        $this->assertFalse($resultado['ok']);
+        $this->assertStringContainsString('no aplica', $resultado['motivo']);
+    }
+
     public function testLosNumerosDeAsientoSonCorrelativosPorEmpresa(): void
     {
         model(ConfiguracionContable::class)->guardarParaEmpresa($this->empresaId, [
@@ -201,7 +407,7 @@ final class AsientoGeneradorTest extends CIUnitTestCase
             'cuenta_iva_credito_10_id' => $this->cuentaIvaCredito10Id,
         ]);
         model(ImputacionContable::class)->insert([
-            'empresa_id' => $this->empresaId, 'tipo_registro' => 'compras', 'categoria_id' => null, 'cuenta_id' => $this->cuentaGastoId,
+            'empresa_id' => $this->empresaId, 'tipo_registro' => 'compras', 'cuenta_id' => $this->cuentaGastoId,
         ]);
 
         $generador = new AsientoGenerador();

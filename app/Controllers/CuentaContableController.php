@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Libraries\CuentasContables\ImportadorPlanCuentas;
 use App\Models\CuentaContable;
 use App\Models\Empresa;
 use CodeIgniter\Exceptions\PageNotFoundException;
@@ -17,9 +18,9 @@ class CuentaContableController extends BaseController
         'codigo' => [
             'label'       => 'Código',
             'tipo'        => 'text',
-            'placeholder' => 'ej. 11111',
+            'placeholder' => 'ej. 01.01.01.02',
             'requerido'   => true,
-            'reglas'      => 'required|max_length[10]|regex_match[/^[0-9]+$/]',
+            'reglas'      => 'required|max_length[20]|regex_match[/^[0-9]+(\.[0-9]+)*$/]',
         ],
         'nombre' => [
             'label'     => 'Nombre',
@@ -78,6 +79,134 @@ class CuentaContableController extends BaseController
             : 'Esta empresa ya tenía cuentas cargadas — no se tocó nada.';
 
         return redirect()->to(site_url("empresas/{$empresaId}/cuentas"))->with('success', $mensaje);
+    }
+
+    /** Pantalla con las instrucciones de formato + el form de subida. */
+    public function importar($empresaId)
+    {
+        $empresa = $this->empresaOFalla($empresaId);
+
+        return view('cuentas_contables/importar', [
+            'titulo'        => 'Importar plan de cuentas',
+            'activeNav'     => 'cuentas',
+            'empresa'       => $empresa,
+            'empresaActiva' => $empresa,
+        ]);
+    }
+
+    /** Descarga un .csv de ejemplo con el formato exacto que espera el importador. */
+    public function plantillaCsv($empresaId)
+    {
+        $this->empresaOFalla($empresaId);
+
+        $filas = [
+            ['codigo', 'nombre', 'naturaleza', 'asignable'],
+            ['01', 'ACTIVO', 'deudora', 'NO'],
+            ['01.01', 'Caja', 'deudora', 'SI'],
+            ['01.02', 'Bancos', 'deudora', 'SI'],
+            ['02', 'PASIVO', 'acreedora', 'NO'],
+            ['02.01', 'Proveedores', 'acreedora', 'SI'],
+        ];
+
+        $salida = fopen('php://temp', 'w+');
+        foreach ($filas as $fila) {
+            fputcsv($salida, $fila, ';');
+        }
+        rewind($salida);
+        $csv = stream_get_contents($salida);
+        fclose($salida);
+
+        return $this->response
+            ->setHeader('Content-Type', 'text/csv; charset=UTF-8')
+            ->setHeader('Content-Disposition', 'attachment; filename="plan-de-cuentas-ejemplo.csv"')
+            ->setBody("\xEF\xBB\xBF" . $csv);
+    }
+
+    /** Sube el archivo, hace el precálculo y lo guarda en sesión — todavía no toca la base. */
+    public function analizarImportacion($empresaId)
+    {
+        $empresa = $this->empresaOFalla($empresaId);
+        $archivo = $this->request->getFile('archivo');
+
+        if (! $archivo || ! $archivo->isValid()) {
+            return redirect()->to(site_url("empresas/{$empresaId}/cuentas/importar"))->with('error', 'Subí un archivo .csv o .xlsx.');
+        }
+
+        $extension = strtolower($archivo->getClientExtension());
+        if (! in_array($extension, ['csv', 'txt', 'xlsx', 'xls'], true)) {
+            return redirect()->to(site_url("empresas/{$empresaId}/cuentas/importar"))->with('error', 'Formato no soportado — subí un .csv o .xlsx.');
+        }
+
+        $carpetaTmp = WRITEPATH . 'uploads/cuentas_contables/tmp';
+        if (! is_dir($carpetaTmp)) {
+            mkdir($carpetaTmp, 0755, true);
+        }
+        $nombreTmp = bin2hex(random_bytes(8)) . '.' . $extension;
+        $archivo->move($carpetaTmp, $nombreTmp);
+        $rutaTmp = $carpetaTmp . '/' . $nombreTmp;
+
+        try {
+            $analisis = (new ImportadorPlanCuentas())->analizar($rutaTmp, (int) $empresaId);
+        } catch (\Throwable $e) {
+            @unlink($rutaTmp);
+            log_message('error', 'CuentaContableController::analizarImportacion() ' . $e->getMessage());
+
+            return redirect()->to(site_url("empresas/{$empresaId}/cuentas/importar"))->with('error', 'No se pudo leer el archivo: ' . $e->getMessage());
+        }
+
+        @unlink($rutaTmp);
+
+        session()->set('importacion_cuentas_' . $empresaId, [
+            'archivo_nombre' => $archivo->getClientName(),
+            'analisis'       => $analisis,
+        ]);
+
+        return redirect()->to(site_url("empresas/{$empresaId}/cuentas/importar/vista-previa"));
+    }
+
+    /** Muestra el precálculo guardado en sesión por analizarImportacion() — nada se importa todavía. */
+    public function vistaPreviaImportacion($empresaId)
+    {
+        $empresa = $this->empresaOFalla($empresaId);
+        $estado  = session('importacion_cuentas_' . $empresaId);
+
+        if (! $estado) {
+            return redirect()->to(site_url("empresas/{$empresaId}/cuentas/importar"))->with('error', 'Subí el archivo de nuevo — la vista previa expiró.');
+        }
+
+        return view('cuentas_contables/importar_preview', [
+            'titulo'        => 'Vista previa de la importación',
+            'activeNav'     => 'cuentas',
+            'empresa'       => $empresa,
+            'empresaActiva' => $empresa,
+            'archivoNombre' => $estado['archivo_nombre'],
+            'analisis'      => $estado['analisis'],
+        ]);
+    }
+
+    /** Confirma la importación guardada en sesión — acá recién se escribe en la base. */
+    public function confirmarImportacion($empresaId)
+    {
+        $this->empresaOFalla($empresaId);
+        $estado = session('importacion_cuentas_' . $empresaId);
+
+        if (! $estado) {
+            return redirect()->to(site_url("empresas/{$empresaId}/cuentas/importar"))->with('error', 'Subí el archivo de nuevo — la vista previa expiró.');
+        }
+
+        if ($estado['analisis']['errores'] > 0) {
+            return redirect()->to(site_url("empresas/{$empresaId}/cuentas/importar/vista-previa"))->with('error', 'El archivo todavía tiene filas con error — corregilas y volvé a subirlo.');
+        }
+
+        $reemplazar = (bool) $this->request->getPost('reemplazar');
+        if ($estado['analisis']['empresa_tiene_cuentas'] && ! $reemplazar) {
+            return redirect()->to(site_url("empresas/{$empresaId}/cuentas/importar/vista-previa"))->with('error', 'Esta empresa ya tiene un plan de cuentas cargado — marcá "reemplazar" para continuar.');
+        }
+
+        $cantidad = (new ImportadorPlanCuentas())->importar($estado['analisis']['filas'], (int) $empresaId, $reemplazar);
+        session()->remove('importacion_cuentas_' . $empresaId);
+
+        return redirect()->to(site_url("empresas/{$empresaId}/cuentas"))->with('success', "Se importaron {$cantidad} cuentas.");
     }
 
     public function nuevo($empresaId)
@@ -166,6 +295,20 @@ class CuentaContableController extends BaseController
         model(CuentaContable::class)->where('empresa_id', $empresaId)->delete($id);
 
         return redirect()->to(site_url("empresas/{$empresaId}/cuentas"))->with('success', 'Cuenta eliminada.');
+    }
+
+    /**
+     * Vacía el plan de cuentas completo de la empresa (baja lógica, igual
+     * que el resto del sistema) para volver a cargarlo desde cero —
+     * plantilla base o importación propia. Pensado para el arranque de
+     * un nuevo período cuando el plan cargado quedó mal.
+     */
+    public function vaciar($empresaId)
+    {
+        $this->empresaOFalla($empresaId);
+        model(CuentaContable::class)->where('empresa_id', $empresaId)->delete();
+
+        return redirect()->to(site_url("empresas/{$empresaId}/cuentas"))->with('success', 'Se vació el plan de cuentas. Ya podés cargar uno nuevo.');
     }
 
     private function empresaOFalla($empresaId): array

@@ -69,14 +69,11 @@ class CargaComprobantesController extends BaseController
      * al último (estado) con Tab/Enter se guarda y se abre un
      * comprobante nuevo en blanco (ver cargar.php).
      */
-    // categoria_id deliberadamente afuera — Cristian pidió ocultarla por
-    // ahora ("no me convence del todo"). El campo/columna siguen
-    // existiendo (AsientoGenerador todavía la usa como fallback si no
-    // hay cuenta elegida a mano), solo no se muestra ni se completa acá.
     private const ORDEN_ENTRADA = [
-        'identificador', 'razon_social', 'fecha_emision', 'periodo', 'timbrado', 'numero_comprobante',
+        'identificador', 'razon_social', 'concepto', 'fecha_emision', 'periodo', 'timbrado', 'numero_comprobante',
         'condicion_venta', 'forma_pago_id',
         'gravado_10', 'cuenta_grav_10_id', 'gravado_5', 'cuenta_grav_5_id', 'exento', 'cuenta_exenta_id',
+        'retencion_iva', 'retencion_renta', 'monto_inversion', 'cuenta_inversion_id',
         'afecta_iva', 'afecta_ire', 'afecta_irp', 'moneda_extranjera', 'no_imputa', 'estado',
     ];
 
@@ -122,6 +119,7 @@ class CargaComprobantesController extends BaseController
             'default_cuenta_grav_10_id'  => $empresa['default_cuenta_grav_10_id'],
             'default_cuenta_grav_5_id'   => $empresa['default_cuenta_grav_5_id'],
             'default_cuenta_exenta_id'   => $empresa['default_cuenta_exenta_id'],
+            'default_cuenta_inversion_id' => $empresa['default_cuenta_inversion_id'],
         ] + $this->valoresDeUltimoComprobante($empresa['id']);
 
         // los campos de Comprobante se llaman afecta_iva/forma_pago_id/...
@@ -136,6 +134,7 @@ class CargaComprobantesController extends BaseController
         $valores['cuenta_grav_10_id']  = $valores['default_cuenta_grav_10_id'];
         $valores['cuenta_grav_5_id']   = $valores['default_cuenta_grav_5_id'];
         $valores['cuenta_exenta_id']   = $valores['default_cuenta_exenta_id'];
+        $valores['cuenta_inversion_id'] = $valores['default_cuenta_inversion_id'];
 
         $campos = $this->camposResueltos();
 
@@ -155,6 +154,7 @@ class CargaComprobantesController extends BaseController
             'valores'        => $valores,
             'accion'         => site_url('comprobantes'),
             'fotoUrl'        => null,
+            'urlCancelar'    => site_url('comprobantes'),
         ]);
     }
 
@@ -231,6 +231,18 @@ class CargaComprobantesController extends BaseController
         return redirect()->to(site_url('comprobantes'))->with('success', $mensaje);
     }
 
+    private const LISTAS_VALIDAS = ['pendiente', 'aprobado', 'rechazado'];
+
+    /**
+     * `?lista=pendiente|aprobado|rechazado&periodo=AAAA-MM&modal=1` es
+     * cómo se llega acá desde el hub Empresa → Período Fiscal (ver
+     * PeriodoFiscalController) — `lista` dice de cuál de las 3 listas
+     * salió este comprobante: si es "pendiente" activa el modo
+     * verificación (banner, botón Rechazar, "Guardar" pasa a aprobar);
+     * en cualquier caso, al guardar salta solo al SIGUIENTE comprobante
+     * de esa misma lista (punto explícito de Cristian: "debe abrir el
+     * siguiente que le sigue en su lista", no solo para pendientes).
+     */
     public function editar($id)
     {
         $fila = model(Comprobante::class)->find($id);
@@ -244,14 +256,55 @@ class CargaComprobantesController extends BaseController
         // de este comprobante, no la lista vacía por defecto.
         $this->campos = CamposComprobante::definicion((int) $fila['empresa_id']);
 
+        // Empresa y Tipo de registro no se editan acá (pedido explícito:
+        // "esos datos no se cambian") — se muestran fijos en la cabecera
+        // del formulario en vez de como campos, ver cargar.php.
+        $empresa = model(Empresa::class)->find((int) $fila['empresa_id']);
+
+        // Un comprobante capturado por OCR (bot/lote de PDF) nunca trae
+        // forma de pago ni las cuentas de imputación por balde — eso no
+        // lo extrae la IA. Sin este fallback la pantalla de verificación
+        // mostraba esos 5 selects en blanco aunque la empresa ya tenga
+        // todo preconfigurado (bug real reportado: "no estira... que
+        // está preconfigurado") — mismo default que ya aplica nuevo().
+        $valores = $fila;
+        foreach ([
+            'forma_pago_id'       => 'default_forma_pago_id',
+            'cuenta_grav_10_id'   => 'default_cuenta_grav_10_id',
+            'cuenta_grav_5_id'    => 'default_cuenta_grav_5_id',
+            'cuenta_exenta_id'    => 'default_cuenta_exenta_id',
+            'cuenta_inversion_id' => 'default_cuenta_inversion_id',
+        ] as $campo => $campoDefault) {
+            if (empty($valores[$campo])) {
+                $valores[$campo] = $empresa[$campoDefault] ?? null;
+            }
+        }
+
+        $lista        = (string) $this->request->getGet('lista');
+        $listaValida  = in_array($lista, self::LISTAS_VALIDAS, true) ? $lista : '';
+        $periodo      = (string) $this->request->getGet('periodo');
+        $modoEmbed    = (bool) $this->request->getGet('modal');
+
         return view('comprobantes/cargar', [
-            'titulo'     => 'Editar comprobante',
-            'activeNav'  => 'comprobantes',
-            'modoRapido' => false,
-            'campos'     => $this->camposResueltos(),
-            'valores'    => $fila,
-            'accion'     => site_url('comprobantes/' . $id),
-            'fotoUrl'    => $fila['foto'] ? site_url('comprobantes/' . $id . '/foto') : null,
+            'titulo'              => 'Editar comprobante',
+            'activeNav'           => 'comprobantes',
+            'modoRapido'          => false,
+            'campos'              => $this->camposResueltos(),
+            'valores'             => $valores,
+            'empresaActiva'       => $empresa,
+            'accion'              => site_url('comprobantes/' . $id),
+            'fotoUrl'             => $fila['foto'] ? site_url('comprobantes/' . $id . '/foto') : null,
+            'lista'               => $listaValida,
+            'modoVerificacion'    => $lista === 'pendiente',
+            'periodoVerificacion' => $periodo,
+            'modoEmbed'           => $modoEmbed,
+            // a dónde vuelve "Cancelar": si vino del hub de período fiscal
+            // (lista+periodo), ahí mismo — nunca al listado plano genérico
+            // (bug real: mandaba a /comprobantes, que adentro del modal
+            // renderiza el shell completo con sidebar, "pantalla equivocada").
+            'urlCancelar'         => $listaValida !== ''
+                ? site_url('empresas/' . $fila['empresa_id'] . '/periodo/' . $periodo)
+                : site_url('comprobantes'),
         ]);
     }
 
@@ -263,21 +316,122 @@ class CargaComprobantesController extends BaseController
             throw PageNotFoundException::forPageNotFound();
         }
 
+        $lista   = (string) $this->request->getPost('lista');
+        $periodo = (string) $this->request->getPost('periodo_verificacion');
+        $modal   = (bool) $this->request->getPost('modal');
+
         if (! $this->validate($this->reglas()) || ! $this->validarPertenencias()) {
-            return redirect()->to(site_url('comprobantes/' . $id . '/editar'))->withInput()->with('errors', $this->validator->getErrors());
+            // preserva el contexto (lista/período/modal) para no perderlo si hay que corregir algo y reintentar
+            $volver = site_url('comprobantes/' . $id . '/editar') . '?' . http_build_query(array_filter([
+                'lista'   => $lista ?: null,
+                'periodo' => $periodo ?: null,
+                'modal'   => $modal ? 1 : null,
+            ]));
+
+            return redirect()->to($volver)->withInput()->with('errors', $this->validator->getErrors());
         }
 
         model(Comprobante::class)->update($id, $this->datosDelFormulario(true));
 
         $this->guardarFotoSiVino((int) $id);
 
+        if ($lista === 'pendiente') {
+            // Guardar, en modo verificación, ES la aprobación (punto 7
+            // del pedido): registra la verificación, genera el asiento
+            // (recién ahora — ver LoteImportador, que deliberadamente
+            // no lo genera al extraer con IA) y salta al siguiente
+            // comprobante pendiente de este mismo período sin volver al hub.
+            model(Comprobante::class)->skipValidation(true)->update($id, ['estado_verificacion' => 'aprobado']);
+            $this->generarAsientoYMensaje((int) $id, 'Comprobante aprobado');
+
+            // sigue viendo PENDIENTES (la cola de verificación), no
+            // aprobados — aprobar uno no significa "pasá a revisar los
+            // ya aprobados", significa "seguí verificando lo que falta".
+            return redirect()->to($this->siguienteEnListaOAlHub((int) $fila['empresa_id'], $periodo, 'pendiente', (int) $id, $modal))
+                ->with('success', 'Comprobante aprobado.');
+        }
+
         // ya tenía asiento (de cuando se creó) — no se regenera al editar,
-        // eso es un ajuste contable aparte que todavía no existe.
-        $mensaje = $fila['asiento_id']
+        // eso es un ajuste contable aparte que todavía no existe. Un
+        // comprobante anulado (ver ComprobantesController::anular())
+        // tampoco genera uno nuevo solo al guardar — anular() ya dejó
+        // asiento_id en null a propósito, así que sin este chequeo
+        // quedaría regenerado por accidente en la próxima edición.
+        $mensaje = $fila['asiento_id'] || $fila['estado'] === 'anulado'
             ? 'Comprobante actualizado.'
             : $this->generarAsientoYMensaje((int) $id, 'Comprobante actualizado');
 
+        if (in_array($lista, self::LISTAS_VALIDAS, true)) {
+            // viene del hub (aprobados/rechazados, ya revisados de antes)
+            // — sigue en esa misma lista, nunca al listado genérico
+            // desconectado (eso rompía el modal: ver docblock de la clase).
+            return redirect()->to($this->siguienteEnListaOAlHub((int) $fila['empresa_id'], $periodo, $lista, (int) $id, $modal))
+                ->with('success', $mensaje);
+        }
+
         return redirect()->to(site_url('comprobantes'))->with('success', $mensaje);
+    }
+
+    /**
+     * Rechazo con motivo — botón aparte de "Guardar" en modo
+     * verificación (ver cargar.php). Igual que actualizar() en modo
+     * verificación, salta solo al siguiente pendiente del período.
+     */
+    public function rechazar($id)
+    {
+        $fila = model(Comprobante::class)->find($id);
+
+        if (! $fila) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        $motivosValidos = ['mal_escaneado', 'ilegible', 'otro_cliente', 'otra_empresa', 'es_kude', 'comprobante_defectuoso', 'otro'];
+        $motivo         = (string) $this->request->getPost('motivo_rechazo');
+        $detalle        = (string) $this->request->getPost('motivo_rechazo_detalle');
+        $periodo        = (string) $this->request->getPost('periodo_verificacion');
+        $modal          = (bool) $this->request->getPost('modal');
+
+        if (! in_array($motivo, $motivosValidos, true)) {
+            return $this->response->setStatusCode(422)->setJSON(['ok' => false, 'errors' => ['motivo_rechazo' => 'Elegí un motivo de rechazo.']]);
+        }
+
+        model(Comprobante::class)->skipValidation(true)->update($id, [
+            'estado_verificacion'    => 'rechazado',
+            'motivo_rechazo'         => $motivo,
+            'motivo_rechazo_detalle' => $detalle !== '' ? $detalle : null,
+        ]);
+
+        return $this->response->setJSON([
+            'ok'            => true,
+            'mensaje'       => 'Comprobante rechazado.',
+            'siguiente_url' => $this->siguienteEnListaOAlHub((int) $fila['empresa_id'], $periodo, 'pendiente', (int) $id, $modal),
+        ]);
+    }
+
+    /**
+     * Siguiente comprobante de esa misma empresa+período+lista (pendiente/
+     * aprobado/rechazado), o el hub del período si ya no queda ninguno más.
+     * Las 3 listas del hub muestran id DESC (ver PeriodoFiscalController)
+     * — "el siguiente que le sigue en su lista" es el próximo id más
+     * chico que el actual dentro del mismo grupo, no cualquier otro.
+     */
+    private function siguienteEnListaOAlHub(int $empresaId, string $periodo, string $estadoVerificacion, int $idActual, bool $modal): string
+    {
+        $siguiente = model(Comprobante::class)
+            ->where('empresa_id', $empresaId)
+            ->where('periodo', $periodo)
+            ->where('estado_verificacion', $estadoVerificacion)
+            ->where('id <', $idActual)
+            ->orderBy('id', 'DESC')
+            ->first();
+
+        if ($siguiente) {
+            $url = site_url('comprobantes/' . $siguiente['id'] . '/editar?lista=' . $estadoVerificacion . '&periodo=' . urlencode($periodo));
+
+            return $modal ? $url . '&modal=1' : $url;
+        }
+
+        return site_url('empresas/' . $empresaId . '/periodo/' . $periodo) . '?verificado=1';
     }
 
     /** Sirve la foto ya escapada del webroot, con el scoping de tenant de siempre (find() de un TenantModel). */
