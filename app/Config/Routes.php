@@ -10,6 +10,12 @@ $routes->post('login', 'Auth::attempt');
 $routes->get('logout', 'Auth::logout');
 $routes->get('registro', 'Auth::registro');
 $routes->post('registro', 'Auth::crearContador');
+$routes->get('verificar-email/(:any)', 'Auth::verificarEmail/$1');
+$routes->get('login/recuperar', 'Auth::recuperar');
+$routes->post('login/recuperar', 'Auth::enviarRecuperacion');
+$routes->get('login/restablecer/(:any)', 'Auth::restablecer/$1');
+$routes->post('login/restablecer/(:any)', 'Auth::guardarNuevaPassword/$1');
+$routes->get('reenviar-verificacion', 'Auth::reenviarVerificacion', ['filter' => 'auth']);
 
 $routes->group('empresas', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'EmpresasController::index');
@@ -97,6 +103,7 @@ $routes->group('empresas/(:num)/periodo/(:segment)', ['filter' => 'auth'], stati
     $routes->post('pdf', 'PeriodoFiscalController::subirPdf/$1/$2');
     $routes->post('lote/(:num)/pagina/(:num)', 'PeriodoFiscalController::procesarPagina/$1/$2/$3/$4');
     $routes->post('marangatu', 'PeriodoFiscalController::importarMarangatu/$1/$2');
+    $routes->get('registro-set', 'PeriodoFiscalController::descargarRegistroSet/$1/$2');
 });
 
 $routes->group('cobros', ['filter' => 'auth'], static function ($routes) {
@@ -120,4 +127,13 @@ $routes->group('estudio', ['filter' => 'auth'], static function ($routes) {
     $routes->get('apariencia', 'EstudioController::apariencia');
     $routes->post('apariencia', 'EstudioController::guardarApariencia');
     $routes->get('fondo-sidebar', 'EstudioController::fondoSidebar');
+});
+
+$routes->group('estudio/usuarios', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'UsuariosController::index');
+    $routes->get('nuevo', 'UsuariosController::nuevo');
+    $routes->post('/', 'UsuariosController::crear');
+    $routes->get('(:num)/editar', 'UsuariosController::editar/$1');
+    $routes->post('(:num)', 'UsuariosController::actualizar/$1');
+    $routes->post('(:num)/eliminar', 'UsuariosController::eliminar/$1');
 });

@@ -34,6 +34,7 @@
                 <button type="submit" class="btn btn-primary btn-full">Ingresar</button>
             </form>
 
+            <p class="auth-foot"><a href="<?= site_url('login/recuperar') ?>">¿Olvidaste tu contraseña?</a></p>
             <p class="auth-foot">¿Todavía no tenés estudio? <a href="<?= site_url('registro') ?>">Creá uno</a>.</p>
         </div>
     </div>

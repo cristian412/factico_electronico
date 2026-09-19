@@ -31,6 +31,10 @@
                     <input type="email" id="email_contacto" name="email_contacto" value="<?= esc(old('email_contacto')) ?>" required>
                 </div>
                 <div class="field">
+                    <label for="email_contacto_confirmacion">Confirmá el email de contacto</label>
+                    <input type="email" id="email_contacto_confirmacion" name="email_contacto_confirmacion" value="<?= esc(old('email_contacto_confirmacion')) ?>" required>
+                </div>
+                <div class="field">
                     <label for="plan_id">Plan</label>
                     <select id="plan_id" name="plan_id" required>
                         <?php foreach ($planes as $plan) : ?>
@@ -50,6 +54,10 @@
                 <div class="field">
                     <label for="email">Tu email (será tu usuario)</label>
                     <input type="email" id="email" name="email" value="<?= esc(old('email')) ?>" required>
+                </div>
+                <div class="field">
+                    <label for="email_confirmacion">Confirmá tu email</label>
+                    <input type="email" id="email_confirmacion" name="email_confirmacion" value="<?= esc(old('email_confirmacion')) ?>" required>
                 </div>
                 <div class="field">
                     <label for="password">Contraseña</label>

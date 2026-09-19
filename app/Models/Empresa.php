@@ -42,6 +42,7 @@ class Empresa extends TenantModel
         'default_cuenta_grav_5_id',
         'default_cuenta_exenta_id',
         'default_cuenta_inversion_id',
+        'sistema_carga',
         'estado',
         'color',
         'color_secundario',

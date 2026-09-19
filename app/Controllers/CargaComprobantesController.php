@@ -12,6 +12,7 @@ use App\Libraries\Set\ValidadorTimbrado;
 use App\Models\Comprobante;
 use App\Models\Empresa;
 use App\Models\EmpresaTimbrado;
+use App\Models\ImputacionContable;
 use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -44,14 +45,16 @@ class CargaComprobantesController extends BaseController
     protected array $campos;
 
     /**
-     * Campos "de contexto" del lote: se eligen una vez y NO se limpian
-     * entre un comprobante y el siguiente durante la carga rápida —
-     * Cristian pidió explícitamente que tipo_registro (COMPRAS/VENTAS)
-     * persista; tipo de comprobante/identificador/medio de generación
-     * se agregaron al mismo grupo porque en la práctica se cargan
-     * muchos comprobantes seguidos del mismo tipo para el mismo
-     * cliente — si esto no es lo que quería, es fácil sacarlos de acá.
-     * Van en su propia franja arriba del form, fuera del loop de Tab/Enter.
+     * Campos que entran al grid/Tab-Enter principal pero que NO se
+     * limpian entre un comprobante y el siguiente — en la práctica se
+     * cargan muchos comprobantes seguidos del mismo tipo/libro para el
+     * mismo cliente (ver limpiarEntrada() en cargar.php, que los
+     * saltea). identificador_tipo/medio_generacion se movieron acá el
+     * 2026-09-18; tipo_comprobante_id se sumó el mismo día al pasar a
+     * ser parte del orden real del formulario; tipo_registro se sumó el
+     * 2026-09-19 al salir de la franja de contexto (ver docblock de
+     * ORDEN_ENTRADA) — mismo motivo que siempre tuvo: "Cristian pidió
+     * explícitamente que tipo_registro (COMPRAS/VENTAS) persista".
      *
      * empresa_id NO está acá: ya no es un campo del formulario — la
      * empresa es el "entorno" desde el que se entra a esta pantalla
@@ -61,20 +64,36 @@ class CargaComprobantesController extends BaseController
      * validar/guardar — solo no se renderiza como <select>, va como
      * hidden (ver cargar.php).
      */
-    private const CAMPOS_CONTEXTO = ['tipo_registro', 'tipo_comprobante_id', 'identificador_tipo', 'medio_generacion'];
+    private const CAMPOS_PERSISTENTES = ['tipo_registro', 'tipo_comprobante_id', 'identificador_tipo', 'medio_generacion'];
 
     /**
-     * El resto de los campos, en el orden real de tabulación/Enter que
-     * pidió Cristian: arranca en identificador (autofocus) y al llegar
-     * al último (estado) con Tab/Enter se guarda y se abre un
-     * comprobante nuevo en blanco (ver cargar.php).
+     * El resto de los campos, en el orden real de tabulación/Enter — el
+     * "true-order" pedido por Cristian (2026-09-18), calcado del orden
+     * en que aparecen los datos en un comprobante fiscal real: libro
+     * (Compras/Ventas/Ingresos/Egresos — pedido explícito 2026-09-19:
+     * "Tipo de registro ponemos encima de Tipo de comprobante", salió
+     * de su franja aparte de arriba y pasó a ser el PRIMER campo acá),
+     * tipo de comprobante, medio de generación (autofocus — foco fijo
+     * por id en cargar.php, no depende de la posición acá), timbrado,
+     * identificación del emisor, numeración, condición de venta, fecha/
+     * período y recién ahí los montos. Al llegar al último (no_imputa)
+     * con Tab/Enter se guarda y se abre un comprobante nuevo en blanco
+     * (ver cargar.php). En el formulario denso de dos columnas (ver
+     * .carga-entrada--densa / $dividirEnDosColumnas en cargar.php) los
+     * primeros campos visibles de acá son la columna izquierda y el
+     * resto la derecha — el corte es fijo (antes de 'forma_pago_id'),
+     * no por altura, así que cualquier cambio de orden ACÁ mueve campos
+     * de columna solo si cruza esa marca.
      */
     private const ORDEN_ENTRADA = [
-        'identificador', 'razon_social', 'concepto', 'fecha_emision', 'periodo', 'timbrado', 'numero_comprobante',
-        'condicion_venta', 'forma_pago_id',
+        'tipo_registro', 'tipo_comprobante_id', 'medio_generacion',
+        'timbrado', 'identificador_tipo', 'identificador', 'razon_social',
+        'numero_comprobante', 'condicion_venta', 'fecha_emision', 'periodo',
         'gravado_10', 'cuenta_grav_10_id', 'gravado_5', 'cuenta_grav_5_id', 'exento', 'cuenta_exenta_id',
-        'retencion_iva', 'retencion_renta', 'monto_inversion', 'cuenta_inversion_id',
-        'afecta_iva', 'afecta_ire', 'afecta_irp', 'moneda_extranjera', 'no_imputa', 'estado',
+        'forma_pago_id',
+        'cuenta', 'concepto',
+        'retencion_iva', 'retencion_renta', 'monto_inversion', 'cuenta_inversion_id', 'estado',
+        'afecta_iva', 'afecta_ire', 'afecta_irp', 'moneda_extranjera', 'no_imputa',
     ];
 
     public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
@@ -131,12 +150,36 @@ class CargaComprobantesController extends BaseController
         $valores['moneda_extranjera']  = $valores['default_moneda_extranjera'];
         $valores['no_imputa']          = $valores['default_no_imputa'];
         $valores['forma_pago_id']      = $valores['default_forma_pago_id'];
-        $valores['cuenta_grav_10_id']  = $valores['default_cuenta_grav_10_id'];
-        $valores['cuenta_grav_5_id']   = $valores['default_cuenta_grav_5_id'];
-        $valores['cuenta_exenta_id']   = $valores['default_cuenta_exenta_id'];
         $valores['cuenta_inversion_id'] = $valores['default_cuenta_inversion_id'];
 
         $campos = $this->camposResueltos();
+
+        // "Cuenta" (campo virtual, ver CamposComprobante::definicion()):
+        // prioriza la cuenta configurada para este libro en la card
+        // Compras/Ventas (ImputacionContable — "a qué gasto/costo
+        // corresponde") y, si todavía no hay nada configurado ahí, cae
+        // al viejo default por balde de la ficha de Empresa (huérfano
+        // desde que se sacó de "Valores por defecto", pero sigue
+        // sirviendo de red de contención para quien no migró). Los 3
+        // baldes son readonly (ver CamposComprobante) y arrancan
+        // espejando esto mismo — antes cada uno tenía su propio default
+        // independiente, así que al cargar un comprobante nuevo no
+        // "estiraba" lo configurado en la card Compras/Ventas.
+        $opcionesCuenta         = $campos['cuenta']['opciones'];
+        $imputacionesPorLibro   = array_column(model(ImputacionContable::class)->paraEmpresa($empresa['id']), 'cuenta_id', 'tipo_registro');
+        $valores['cuenta']      = $imputacionesPorLibro[$valores['tipo_registro'] ?? ''] ?? $valores['default_cuenta_grav_10_id'];
+        $valores['cuenta_grav_10_id'] = $valores['cuenta'];
+        $valores['cuenta_grav_5_id']  = $valores['cuenta'];
+        $valores['cuenta_exenta_id']  = $valores['cuenta'];
+
+        // mapa libro => {id, texto} para que el JS actualice "Cuenta"
+        // solo cuando cambia Tipo de registro (ver actualizarCuentaLibro()
+        // en cargar.php) sin ida y vuelta al server.
+        $defaultsCuentaPorLibro = [];
+        foreach (['compras', 'ventas', 'ingresos', 'egresos'] as $libro) {
+            $cuentaId = $imputacionesPorLibro[$libro] ?? null;
+            $defaultsCuentaPorLibro[$libro] = $cuentaId ? ['id' => $cuentaId, 'texto' => $opcionesCuenta[$cuentaId] ?? ''] : null;
+        }
 
         $camposEntrada = [];
         foreach (self::ORDEN_ENTRADA as $nombre) {
@@ -144,17 +187,27 @@ class CargaComprobantesController extends BaseController
         }
 
         return view('comprobantes/cargar', [
-            'titulo'         => 'Cargar comprobante',
-            'activeNav'      => 'comprobantes',
-            'empresaActiva'  => $empresa,
-            'modoRapido'     => true,
-            'camposContexto' => array_intersect_key($campos, array_flip(self::CAMPOS_CONTEXTO)),
-            'camposEntrada'  => $camposEntrada,
-            'ordenEntrada'   => self::ORDEN_ENTRADA,
-            'valores'        => $valores,
-            'accion'         => site_url('comprobantes'),
-            'fotoUrl'        => null,
-            'urlCancelar'    => site_url('comprobantes'),
+            'titulo'                 => 'Cargar comprobante',
+            'activeNav'              => 'comprobantes',
+            'empresaActiva'          => $empresa,
+            'sistemaCarga'           => $empresa['sistema_carga'] ?? 'manual',
+            'modoRapido'             => true,
+            'camposEntrada'          => $camposEntrada,
+            'ordenEntrada'           => self::ORDEN_ENTRADA,
+            'camposPersistentes'     => self::CAMPOS_PERSISTENTES,
+            'valores'                => $valores,
+            'defaultsCuentaPorLibro' => $defaultsCuentaPorLibro,
+            'accion'                 => site_url('comprobantes'),
+            'fotoUrl'                => null,
+            // bug real reportado: mandaba a comprobantes/ sin
+            // ?empresa_id=, que cae en el listado genérico sin ninguna
+            // empresa activa (nada que ver con lo que se estaba
+            // cargando). Esta pantalla siempre se entra DESDE una
+            // empresa (ver el PageNotFoundException de arriba si falta
+            // empresa_id), así que "Cancelar" vuelve al perfil de esa
+            // misma empresa — misma ruta que ya usa el chip de la
+            // empresa activa en el sidebar (ver layout/shell.php).
+            'urlCancelar'            => site_url('empresas/' . $empresa['id'] . '/editar'),
         ]);
     }
 
@@ -262,23 +315,34 @@ class CargaComprobantesController extends BaseController
         $empresa = model(Empresa::class)->find((int) $fila['empresa_id']);
 
         // Un comprobante capturado por OCR (bot/lote de PDF) nunca trae
-        // forma de pago ni las cuentas de imputación por balde — eso no
-        // lo extrae la IA. Sin este fallback la pantalla de verificación
-        // mostraba esos 5 selects en blanco aunque la empresa ya tenga
-        // todo preconfigurado (bug real reportado: "no estira... que
-        // está preconfigurado") — mismo default que ya aplica nuevo().
+        // forma de pago ni cuenta de imputación — eso no lo extrae la
+        // IA. Sin este fallback la pantalla de verificación mostraba
+        // esos campos en blanco aunque la empresa ya tenga todo
+        // preconfigurado (bug real reportado: "no estira... que está
+        // preconfigurado" — mismo default que ya aplica nuevo()).
         $valores = $fila;
-        foreach ([
-            'forma_pago_id'       => 'default_forma_pago_id',
-            'cuenta_grav_10_id'   => 'default_cuenta_grav_10_id',
-            'cuenta_grav_5_id'    => 'default_cuenta_grav_5_id',
-            'cuenta_exenta_id'    => 'default_cuenta_exenta_id',
-            'cuenta_inversion_id' => 'default_cuenta_inversion_id',
-        ] as $campo => $campoDefault) {
+
+        if (empty($valores['forma_pago_id'])) {
+            $valores['forma_pago_id'] = $empresa['default_forma_pago_id'] ?? null;
+        }
+        if (empty($valores['cuenta_inversion_id'])) {
+            $valores['cuenta_inversion_id'] = $empresa['default_cuenta_inversion_id'] ?? null;
+        }
+
+        // "Cuenta" (campo virtual — ver CamposComprobante::definicion())
+        // y sus 3 espejos (readonly): priorizan la cuenta configurada
+        // para este libro en la card Compras/Ventas (ImputacionContable)
+        // — si ninguno de los 3 baldes trae ya algo propio, caen los 3
+        // a esa misma cuenta; si alguno ya tenía un valor propio (carga
+        // manual previa), se respeta.
+        $cuentaLibro = model(ImputacionContable::class)->resolverCuenta((int) $fila['empresa_id'], $fila['tipo_registro'])
+            ?? $empresa['default_cuenta_grav_10_id'] ?? null;
+        foreach (['cuenta_grav_10_id', 'cuenta_grav_5_id', 'cuenta_exenta_id'] as $campo) {
             if (empty($valores[$campo])) {
-                $valores[$campo] = $empresa[$campoDefault] ?? null;
+                $valores[$campo] = $cuentaLibro;
             }
         }
+        $valores['cuenta'] = $valores['cuenta_grav_10_id'] ?: $cuentaLibro;
 
         $lista        = (string) $this->request->getGet('lista');
         $listaValida  = in_array($lista, self::LISTAS_VALIDAS, true) ? $lista : '';
@@ -290,8 +354,10 @@ class CargaComprobantesController extends BaseController
             'activeNav'           => 'comprobantes',
             'modoRapido'          => false,
             'campos'              => $this->camposResueltos(),
+            'ordenEntrada'        => self::ORDEN_ENTRADA,
             'valores'             => $valores,
             'empresaActiva'       => $empresa,
+            'sistemaCarga'        => $empresa['sistema_carga'] ?? 'manual',
             'accion'              => site_url('comprobantes/' . $id),
             'fotoUrl'             => $fila['foto'] ? site_url('comprobantes/' . $id . '/foto') : null,
             'lista'               => $listaValida,

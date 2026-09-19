@@ -1,6 +1,11 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
-  content: ['./app/Views/**/*.php'],
+  // app/Helpers y public/assets/js: hay clases que solo aparecen como
+  // string literal ahí (ej. scaffold_helper::cuenta_picker() arma su
+  // HTML fuera de app/Views, y factico.wireCuentaPickers() en app.js
+  // arma el modal a mano) — sin esto, Tailwind las purga del CSS final
+  // por no verlas escritas en ningún .php de app/Views.
+  content: ['./app/Views/**/*.php', './app/Helpers/**/*.php', './public/assets/js/**/*.js'],
   darkMode: ['class', '[data-theme="dark"]'],
   theme: {
     extend: {

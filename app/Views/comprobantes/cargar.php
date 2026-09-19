@@ -24,10 +24,10 @@ $separarFlags = static function (array $campos): array {
     return [$resto, $flags];
 };
 
-// Orden pedido explícitamente para el modo edición (no aplica a la carga
-// rápida, que ya tiene su propio ORDEN_ENTRADA curado en el controller):
-// los campos nombrados van primero en este orden exacto; el resto sigue
-// después en su orden original — no hacía falta pedir dónde va cada uno.
+// Reordena $campos según $orden (típicamente ORDEN_ENTRADA del
+// controller): los campos nombrados van primero en ese orden exacto: el
+// resto (si $orden no los nombra a todos) sigue después en su orden
+// original.
 $reordenarCampos = static function (array $campos, array $orden): array {
     $ordenados = [];
     foreach ($orden as $nombre) {
@@ -40,13 +40,64 @@ $reordenarCampos = static function (array $campos, array $orden): array {
     return $ordenados + $campos;
 };
 
-$ordenEdicion = [
-    'tipo_comprobante_id', 'identificador_tipo', 'medio_generacion',
-    'identificador', 'razon_social', 'fecha_emision', 'periodo',
-    'timbrado', 'numero_comprobante', 'gravado_10', 'gravado_5', 'exento',
-];
+// Cuenta y Concepto van en su propia fila de 2 columnas al 50% (pedido
+// explícito) en vez del grid auto-fit normal — se sacan del array ANTES
+// de armar el grid principal y se renderizan en un <div> aparte con
+// .carga-entrada-mitad (ver app.src.css), manteniendo su posición
+// relativa (todo lo anterior queda "antes", todo lo posterior "después").
+$separarParCuentaConcepto = static function (array $campos): array {
+    $antes = $par = $despues = [];
+    foreach ($campos as $nombre => $def) {
+        if ($nombre === 'cuenta' || $nombre === 'concepto') {
+            $par[$nombre] = $def;
+        } elseif ($par) {
+            $despues[$nombre] = $def;
+        } else {
+            $antes[$nombre] = $def;
+        }
+    }
+
+    return [$antes, $par, $despues];
+};
 
 $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ingresos', 'egresos' => 'Egresos'];
+
+// "Carga con el nuevo formato" (config Empresa → sistema_carga): pedido
+// explícito de navegación en dos columnas verticales — arriba hacia
+// abajo en la primera columna hasta el final ("true-order" calcado de
+// un comprobante real, 2026-09-18), recién ahí pasa a la segunda (hasta
+// los checkboxes Afecta IVA/etc, que son los últimos campos del orden)
+// — NO el flujo fila por fila del grid auto-fit normal. Por eso en este
+// modo no se separan cuenta/concepto ni los checkboxes en sus propios
+// <div>: van todos en el mismo orden de siempre (camposEntrada/
+// camposEdicionOrdenados, sin tocar), solo repartidos en dos columnas.
+//
+// El corte entre columnas es FIJO (justo antes de 'forma_pago_id'), no
+// el balanceo automático de CSS column-count — se probó column-count y
+// el navegador no garantiza cortar exactamente después de "Exento"
+// (cortaba después de "Gravado 5%", un campo antes de lo pedido) porque
+// balancea por altura renderizada, no por cantidad de campos. Un corte
+// explícito por nombre es determinístico y no depende de cómo mida el
+// navegador. El orden de Tab/Enter (ordenEntrada, en el controller)
+// tampoco se toca: sigue por nombre de campo, no por posición visual.
+$modoDenso = ($sistemaCarga ?? 'manual') === 'nuevo';
+
+$dividirEnDosColumnas = static function (array $campos, string $cortarAntesDe): array {
+    $izquierda = $derecha = [];
+    $enDerecha = false;
+    foreach ($campos as $nombre => $def) {
+        if ($nombre === $cortarAntesDe) {
+            $enDerecha = true;
+        }
+        if ($enDerecha) {
+            $derecha[$nombre] = $def;
+        } else {
+            $izquierda[$nombre] = $def;
+        }
+    }
+
+    return [$izquierda, $derecha];
+};
 ?>
 
 <?php if (! $modoRapido && ! ($modoEmbed ?? false)) : ?>
@@ -125,29 +176,49 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
       <div id="alertaCarga"></div>
 
       <?php if ($modoRapido) : ?>
-        <!-- contexto del lote: se elige una vez y NO se limpia entre un comprobante y el siguiente.
-             La empresa ya no se elige acá — es el "entorno" desde el que se entró a esta pantalla. -->
-        <div class="carga-contexto">
-          <div class="carga-empresa-activa">
-            <span class="eyebrow">Empresa</span>
-            <b><?= esc($empresaActiva['razon_social']) ?></b>
-          </div>
-          <?= scaffold_campos($camposContexto, $valores) ?>
-        </div>
-
-        <?php [$camposEntradaResto, $camposEntradaFlags] = $separarFlags($camposEntrada); ?>
-        <div class="carga-entrada">
+        <!-- pedido explícito 2026-09-19: acá ya no va "Empresa" (el
+             topbar de arriba de la pantalla ya la muestra) ni una franja
+             de contexto aparte — Tipo de registro pasó a ser un campo
+             más, el primero de la columna izquierda (ver ORDEN_ENTRADA
+             en el controller). El fondo según el libro (ver
+             actualizarColorContexto() más abajo) ahora tiñe toda la
+             tarjeta del formulario (.carga-form-card), no una franja
+             chica. -->
+        <div class="carga-entrada <?= $modoDenso ? 'carga-entrada--densa' : '' ?>">
           <div class="total-preview">
             <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">Total (gravado 10 + 5 + exento)</span>
             <span class="monto" id="totalPreview">0</span>
           </div>
-          <div class="field-grid">
-            <?= scaffold_campos($camposEntradaResto, $valores) ?>
-          </div>
-          <?php if ($camposEntradaFlags) : ?>
-            <div class="carga-flags">
-              <?= scaffold_campos($camposEntradaFlags, $valores) ?>
+          <?php if ($modoDenso) : ?>
+            <!-- dos columnas verticales de corte fijo, con TODOS los
+                 campos (incluidos los checkboxes) en su orden de
+                 siempre — ver el comentario de $modoDenso más arriba. -->
+            <?php [$colIzquierda, $colDerecha] = $dividirEnDosColumnas($camposEntrada, 'forma_pago_id'); ?>
+            <div class="carga-densa-columnas">
+              <div class="field-grid"><?= scaffold_campos($colIzquierda, $valores) ?></div>
+              <div class="field-grid"><?= scaffold_campos($colDerecha, $valores) ?></div>
             </div>
+          <?php else : ?>
+            <?php
+            [$camposEntradaResto, $camposEntradaFlags] = $separarFlags($camposEntrada);
+            [$camposAntesCuenta, $parCuentaConcepto, $camposDespuesCuenta] = $separarParCuentaConcepto($camposEntradaResto);
+            ?>
+            <div class="field-grid">
+              <?= scaffold_campos($camposAntesCuenta, $valores) ?>
+            </div>
+            <?php if ($parCuentaConcepto) : ?>
+              <div class="field-grid carga-entrada-mitad">
+                <?= scaffold_campos($parCuentaConcepto, $valores) ?>
+              </div>
+            <?php endif; ?>
+            <div class="field-grid">
+              <?= scaffold_campos($camposDespuesCuenta, $valores) ?>
+            </div>
+            <?php if ($camposEntradaFlags) : ?>
+              <div class="carga-flags">
+                <?= scaffold_campos($camposEntradaFlags, $valores) ?>
+              </div>
+            <?php endif; ?>
           <?php endif; ?>
         </div>
       <?php else : ?>
@@ -156,9 +227,16 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
         // "esos datos no se cambian") — se sacan del grid de campos y se
         // muestran fijos en la cabecera de abajo; igual se reenvían como
         // hidden para no perder el valor al guardar.
+        // mismo orden que carga rápida (ORDEN_ENTRADA, pasado por el
+        // controller como $ordenEntrada) — antes esta pantalla tenía su
+        // propio $ordenEdicion hardcodeado acá, una segunda lista a
+        // mano que quedó desactualizada la primera vez que se reordenó
+        // ORDEN_ENTRADA (bug real reportado: "no veo cambios" — estaba
+        // mirando esta pantalla, no la de carga rápida). Una sola fuente
+        // de orden para las dos pantallas.
         $camposSinCabecera = $campos;
         unset($camposSinCabecera['empresa_id'], $camposSinCabecera['tipo_registro']);
-        $camposEdicionOrdenados = $reordenarCampos($camposSinCabecera, $ordenEdicion);
+        $camposEdicionOrdenados = $reordenarCampos($camposSinCabecera, $ordenEntrada);
         [$camposResto, $camposFlags] = $separarFlags($camposEdicionOrdenados);
         ?>
         <input type="hidden" name="empresa_id" value="<?= esc($valores['empresa_id'], 'attr') ?>">
@@ -177,14 +255,25 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
             <span class="monto" id="totalPreview">0</span>
           </div>
         </div>
-        <div class="carga-entrada">
-          <div class="field-grid">
-            <?= scaffold_campos($camposResto, $valores) ?>
-          </div>
-          <?php if ($camposFlags) : ?>
-            <div class="carga-flags">
-              <?= scaffold_campos($camposFlags, $valores) ?>
+        <div class="carga-entrada <?= $modoDenso ? 'carga-entrada--densa' : '' ?>">
+          <?php if ($modoDenso) : ?>
+            <!-- mismo criterio que en modoRapido: dos columnas de corte
+                 fijo, sin separar los checkboxes — ver el comentario de
+                 $modoDenso arriba. -->
+            <?php [$colIzquierda, $colDerecha] = $dividirEnDosColumnas($camposEdicionOrdenados, 'forma_pago_id'); ?>
+            <div class="carga-densa-columnas">
+              <div class="field-grid"><?= scaffold_campos($colIzquierda, $valores) ?></div>
+              <div class="field-grid"><?= scaffold_campos($colDerecha, $valores) ?></div>
             </div>
+          <?php else : ?>
+            <div class="field-grid">
+              <?= scaffold_campos($camposResto, $valores) ?>
+            </div>
+            <?php if ($camposFlags) : ?>
+              <div class="carga-flags">
+                <?= scaffold_campos($camposFlags, $valores) ?>
+              </div>
+            <?php endif; ?>
           <?php endif; ?>
         </div>
       <?php endif; ?>
@@ -257,13 +346,74 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
   ]) : '{}' ?>;
   const defaultsSelect = <?= $modoRapido ? json_encode([
       'forma_pago_id'      => $valores['forma_pago_id'] ?: '',
+      'cuenta'             => $valores['cuenta'] ?: '',
       'cuenta_grav_10_id'  => $valores['cuenta_grav_10_id'] ?: '',
       'cuenta_grav_5_id'   => $valores['cuenta_grav_5_id'] ?: '',
       'cuenta_exenta_id'   => $valores['cuenta_exenta_id'] ?: '',
       'cuenta_inversion_id' => $valores['cuenta_inversion_id'] ?: '',
   ]) : '{}' ?>;
+  // "Cuenta" (config Compras/Ventas → fila "Cuenta") por libro — cambia
+  // según tipo_registro, a diferencia de los defaults de arriba (fijos
+  // por empresa) — ver actualizarCuentaLibro().
+  const defaultsCuentaPorLibro = <?= $modoRapido ? json_encode($defaultsCuentaPorLibro) : '{}' ?>;
+  // Identificador/medio de generación: viven en el grid principal (ver
+  // CAMPOS_PERSISTENTES en el controller) pero, igual que antes cuando
+  // vivían en la franja de contexto, NO se limpian entre un comprobante
+  // y el siguiente — limpiarEntrada() los saltea explícitamente.
+  const camposPersistentes = <?= $modoRapido ? json_encode($camposPersistentes ?? []) : '[]' ?>;
   const form            = document.getElementById('form-comprobante');
   const $ = (id) => document.getElementById('campo_' + id);
+
+  // $(nombre).value alcanza para un <input>/<select>/hidden, pero NO
+  // para un radio (Medio de generación/Condición de venta/Tipo de
+  // identificador, ver scaffold_helper tipo 'radio'): $(nombre) ahí
+  // resuelve al PRIMER radio del grupo (mismo id que tenía el <select>
+  // de siempre, lo necesita el foco inicial y el Tab/Enter), y
+  // ".value" en un radio puntual devuelve SU PROPIO value fijo, no cuál
+  // está marcado — bug real encontrado: validarTimbradoSet() mandaba
+  // siempre "autoimpresor" a la API de la SET sin importar que
+  // estuviera marcado "Preimpreso", disparando un falso "Medio de
+  // Generación no corresponde al timbrado consultado". valorDe() es el
+  // reemplazo correcto de $(nombre).value en cualquier lado que
+  // necesite el valor real (no el elemento) de un campo que podría ser
+  // un grupo de radio.
+  function valorDe(nombre) {
+    const marcado = form.querySelector('input[name="' + nombre + '"]:checked');
+    if (marcado) return marcado.value;
+
+    const el = $(nombre);
+
+    return el ? el.value : '';
+  }
+
+  // Gravado 10%/5%, Exento, Retenciones, Monto inversión (ver
+  // scaffold_helper, tipo 'monto') ahora son un hidden (el que se
+  // postea, dígitos crudos) + un texto visible con separador de miles
+  // — factico.formatearMonto()/el wiring de [data-monto-target] en
+  // app.js sincronizan los dos SOLO cuando la persona tipea en el
+  // visible. Acá hace falta lo mismo para las dos escrituras
+  // PROGRAMÁTICAS (cascada de montos, autocompletar por OCR): setear
+  // el hidden a mano no actualiza su compañero visible, que se quedaría
+  // mostrando el monto viejo aunque el valor real ya haya cambiado.
+  const CAMPOS_MONTO = ['gravado_10', 'gravado_5', 'exento', 'retencion_iva', 'retencion_renta', 'monto_inversion'];
+
+  function actualizarMonto(nombre, valorCrudo) {
+    const hidden = $(nombre);
+    const texto  = document.getElementById('campo_' + nombre + '_texto');
+    const digitos = String(valorCrudo ?? '').replace(/\D/g, '');
+    if (hidden) hidden.value = digitos;
+    if (texto) texto.value = digitos ? factico.formatearMonto(digitos) : '';
+  }
+
+  // ORDEN_ENTRADA (curado en el controller) puede traer campos que ahora
+  // son 'hidden' de verdad, sin compañero de texto (ver scaffold_helper y
+  // CamposComprobante: cuenta_grav_10_id/5/exenta) — no son foqueables,
+  // así que Enter/Tab los saltea, igual que ya hace el armado por DOM de
+  // más abajo para el modo edición.
+  ordenEntrada = ordenEntrada.filter((nombre) => {
+    const el = $(nombre);
+    return el && (el.type !== 'hidden' || document.getElementById(el.id + '_texto'));
+  });
   const fotoInput      = document.getElementById('campo_foto');
   const btnElegirFoto   = document.getElementById('btnElegirFoto');
   const btnZoom         = document.getElementById('btnZoom');
@@ -459,10 +609,24 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
   btnZoom.addEventListener('click', () => fotoViewport.classList.toggle('zoomed'));
 
   // ---------- divisor arrastrable foto/formulario (pedido explícito) ----------
+  // El ancho elegido se recuerda entre una carga y la siguiente (pedido
+  // explícito, 2026-09-19) — mismo mecanismo que ya usa el sidebar
+  // (localStorage, ver factico:sidebar en app.js): se guarda recién al
+  // soltar el mouse (no en cada mousemove, que sería un montón de
+  // escrituras) y se aplica de vuelta al cargar la página, antes de
+  // que el usuario llegue a tocar el divisor.
   const cargaGrid    = document.querySelector('.carga-grid');
   const cargaResizer = document.getElementById('cargaResizer');
   if (cargaGrid && cargaResizer) {
-    let arrastrando = false;
+    const CLAVE_ANCHO = 'factico:carga-izq';
+    let arrastrando   = false;
+    let ultimaFraccion = null;
+
+    const aplicarFraccion = (fraccionIzq) => {
+      cargaGrid.style.setProperty('--carga-izq', fraccionIzq + 'fr');
+      cargaGrid.style.setProperty('--carga-der', (1 - fraccionIzq) + 'fr');
+      ultimaFraccion = fraccionIzq;
+    };
 
     const moverA = (clientX) => {
       const rect = cargaGrid.getBoundingClientRect();
@@ -470,9 +634,13 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
       // para que no desaparezca por accidente al arrastrar de más.
       let fraccionIzq = (clientX - rect.left) / rect.width;
       fraccionIzq = Math.min(0.8, Math.max(0.2, fraccionIzq));
-      cargaGrid.style.setProperty('--carga-izq', fraccionIzq + 'fr');
-      cargaGrid.style.setProperty('--carga-der', (1 - fraccionIzq) + 'fr');
+      aplicarFraccion(fraccionIzq);
     };
+
+    try {
+      const guardado = parseFloat(localStorage.getItem(CLAVE_ANCHO));
+      if (! isNaN(guardado) && guardado >= 0.2 && guardado <= 0.8) aplicarFraccion(guardado);
+    } catch (e) { /* localStorage bloqueado (modo privado, etc.) — sigue con el 50/50 de siempre */ }
 
     cargaResizer.addEventListener('mousedown', (e) => {
       arrastrando = true;
@@ -493,6 +661,9 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
       cargaResizer.classList.remove('dragging');
       document.body.style.userSelect = '';
       document.body.style.cursor = '';
+      if (ultimaFraccion !== null) {
+        try { localStorage.setItem(CLAVE_ANCHO, String(ultimaFraccion)); } catch (e) { /* idem arriba */ }
+      }
     });
   }
 
@@ -530,10 +701,15 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
 
         delete campos.csrf_token;
         for (const nombre in campos) {
-          const el = $(nombre);
-          if (el && campos[nombre] !== null && campos[nombre] !== undefined) {
-            el.value = campos[nombre];
+          if (campos[nombre] === null || campos[nombre] === undefined) continue;
+
+          if (CAMPOS_MONTO.includes(nombre)) {
+            actualizarMonto(nombre, campos[nombre]);
+            continue;
           }
+
+          const el = $(nombre);
+          if (el) el.value = campos[nombre];
         }
 
         calcularTotal();
@@ -572,13 +748,13 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
   // siguiente campo después — solo pisa hacia ADELANTE, nunca hacia atrás. ----------
   if ($('gravado_10') && $('gravado_5')) {
     $('gravado_10').addEventListener('input', () => {
-      $('gravado_5').value = $('gravado_10').value;
+      actualizarMonto('gravado_5', $('gravado_10').value);
       $('gravado_5').dispatchEvent(new Event('input'));
     });
   }
   if ($('gravado_5') && $('exento')) {
     $('gravado_5').addEventListener('input', () => {
-      $('exento').value = $('gravado_5').value;
+      actualizarMonto('exento', $('gravado_5').value);
       calcularTotal();
     });
   }
@@ -740,7 +916,7 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
       timbrado:           timbrado,
       numero_comprobante: $('numero_comprobante') ? $('numero_comprobante').value.trim() : '',
       fecha_emision:      $('fecha_emision') ? $('fecha_emision').value : '',
-      medio_generacion:   $('medio_generacion') ? $('medio_generacion').value : '',
+      medio_generacion:   valorDe('medio_generacion'),
     });
 
     setBadge('timbrado', 'Validando...', 'neutral');
@@ -807,43 +983,120 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
     return el;
   }
 
+  // el reverso de elementoDe(): dado el elemento con foco (puede ser el
+  // compañero de texto de un datalist/cuenta, que no tiene name propio),
+  // encontrar el name real que espera ordenEntrada. Sin esto, apretar
+  // Enter parado en "Cuenta" (o cualquier cuenta_grav_*) con algo ya
+  // cargado no calzaba en ordenEntrada.indexOf() y el Enter caía al
+  // comportamiento nativo del navegador (submit del form) en vez de
+  // pasar al siguiente campo — bug real, se veía al usar Enter para
+  // recorrer los campos con "Cuenta" ya precargada.
+  function nombreDe(el) {
+    if (el.name) return el.name;
+    if (el.id && el.id.endsWith('_texto')) {
+      const hidden = document.getElementById(el.id.slice(0, -6));
+      if (hidden) return hidden.name;
+    }
+    return '';
+  }
+
   if (! modoRapido) {
     // orden real de tabulación en pantalla: todos los campos con name
     // dentro de .carga-entrada (field-grid + carga-flags), en el orden en
     // que el HTML los renderiza — no hace falta curarlo a mano como
     // ORDEN_ENTRADA porque acá se muestran todos los campos, no un
-    // subconjunto elegido para carga rápida.
+    // subconjunto elegido para carga rápida. Un campo datalist/cuenta
+    // (ver scaffold_helper) es un <input type=hidden> por debajo — se
+    // mantiene en la lista (por su name real) mientras tenga compañero
+    // de texto visible; elementoDe() ya sabe pararse en ese compañero
+    // para el foco, si no el Enter se saltaba esos campos. Un grupo de
+    // radio (ver scaffold_helper, tipo 'radio': Medio de generación,
+    // Condición de venta) son VARIOS <input> con el MISMO name — sin el
+    // dedupe de abajo, ese name quedaba dos veces seguidas acá y
+    // ordenEntrada.indexOf() siempre encontraba la PRIMERA (elementoDe()
+    // volvía al primer radio del grupo en vez de avanzar) — bug real,
+    // Enter se quedaba trabado en el primer radio de cada grupo.
     ordenEntrada = Array.from(document.querySelectorAll('.carga-entrada [name]'))
-      .filter((el) => el.type !== 'hidden')
-      .map((el) => el.name);
+      .filter((el) => el.type !== 'hidden' || document.getElementById(el.id + '_texto'))
+      .map((el) => el.name)
+      .filter((nombre, i, arr) => arr.indexOf(nombre) === i);
   }
 
-  // "el foco debe estar en RUC / CI (contraparte)" al abrir el Super
-  // Formulario — en carga rápida ya lo hacía; ahora también en edición
-  // (incluye el modal del hub), para poder arrancar a tipear/revisar
-  // de una sin tocar el mouse.
-  if ($('identificador')) $('identificador').focus();
+  // Foco inicial al abrir el Super Formulario, para arrancar a
+  // tipear/revisar de una sin tocar el mouse. Medio de generación en
+  // los dos modos (pedido explícito, 2026-09-18: antes edición/
+  // verificación —incluido el modal del hub— arrancaba en RUC/CI; se
+  // unificó con carga rápida, que es el primer campo del grid ahora).
+  if ($('medio_generacion')) {
+    $('medio_generacion').focus();
+  } else if ($('identificador')) {
+    $('identificador').focus();
+  }
+
+  // Flecha abajo/arriba también recorren ordenEntrada (pedido
+  // explícito, 2026-09-19: "cuando se apriete tecla abajo en Exento que
+  // pase a Forma de pago") — mismo mecanismo que Enter (nombreDe()/
+  // elementoDe()/ordenEntrada), solo que Arriba puede ir hacia atrás
+  // (Enter nunca retrocede) y ninguna de las dos dispara guardado en el
+  // último campo (eso lo sigue haciendo solo Enter).
+  //
+  // NO se intercepta arriba/abajo cuando el control enfocado ya le da
+  // un uso nativo útil a esa misma tecla: en un <select> cambia de
+  // opción — pisar eso lo dejaría inutilizable con teclado.
+  // <input type=date> SÍ se navega (pedido explícito, 2026-09-19): sin
+  // el preventDefault de más abajo, arriba/abajo suma/resta un día al
+  // segmento enfocado en vez de pasar de campo, que es justamente lo
+  // que no se quiere acá.
+  //
+  // Los radio (Medio de generación/Condición de venta/Tipo de
+  // identificador) TAMBIÉN se navegan con arriba/abajo (pedido
+  // explícito, 2026-09-19: "que evite cambiar de estado, solo cuando se
+  // presione derecha o izquierda que cambie de estado") — el navegador
+  // por default usa las 4 flechas para moverse DENTRO del grupo y
+  // cambiar cuál está marcado; solo interceptamos arriba/abajo (nunca
+  // agregamos un listener para izquierda/derecha), así que esas dos
+  // siguen 100% nativas y solo esas cambian el valor marcado.
+  function esNavegable(el) {
+    return el.tagName !== 'SELECT';
+  }
 
   form.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
+    if (e.key === 'Enter') {
+      const nombre = nombreDe(e.target);
+      const idx    = ordenEntrada.indexOf(nombre);
+      if (idx === -1) return; // no es un campo del loop (ej. algo del contexto) — comportamiento normal
 
-    const nombre = e.target.name;
-    const idx    = ordenEntrada.indexOf(nombre);
-    if (idx === -1) return; // no es un campo del loop (ej. algo del contexto) — comportamiento normal
+      e.preventDefault();
 
-    e.preventDefault();
+      if (idx === ordenEntrada.length - 1) {
+        // en carga rápida esto dispara guardarYContinuar() (ver el submit
+        // listener más abajo, solo registrado en ese modo); en edición no
+        // hay listener que lo intercepte, así que es un submit nativo
+        // normal — mismo camino que hace click en "Guardar"/"Guardar y aprobar".
+        form.requestSubmit();
+        return;
+      }
 
-    if (idx === ordenEntrada.length - 1) {
-      // en carga rápida esto dispara guardarYContinuar() (ver el submit
-      // listener más abajo, solo registrado en ese modo); en edición no
-      // hay listener que lo intercepte, así que es un submit nativo
-      // normal — mismo camino que hace click en "Guardar"/"Guardar y aprobar".
-      form.requestSubmit();
+      const siguiente = elementoDe(ordenEntrada[idx + 1]);
+      if (siguiente) siguiente.focus();
+
       return;
     }
 
-    const siguiente = elementoDe(ordenEntrada[idx + 1]);
-    if (siguiente) siguiente.focus();
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    if (! esNavegable(e.target)) return;
+
+    const nombre = nombreDe(e.target);
+    const idx    = ordenEntrada.indexOf(nombre);
+    if (idx === -1) return;
+
+    const idxDestino = idx + (e.key === 'ArrowDown' ? 1 : -1);
+    if (idxDestino < 0 || idxDestino >= ordenEntrada.length) return;
+
+    e.preventDefault();
+
+    const destino = elementoDe(ordenEntrada[idxDestino]);
+    if (destino) destino.focus();
   });
 
   if (! modoRapido) return;
@@ -891,18 +1144,54 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
   });
   actualizarNumeracionVentas();
 
-  // ---------- contexto: el fondo de la franja de arriba cambia según el
-  // libro (COMPRA/VENTA/INGRESO/EGRESO) — de un vistazo, sin leer el
-  // select, en qué libro se está cargando (ver .carga-contexto.tipo-* en
-  // app.src.css). No se limpia entre un comprobante y el siguiente, así
-  // que se actualiza solo cuando el libro realmente cambia. ----------
-  const cargaContexto = document.querySelector('.carga-contexto');
+  // ---------- fondo de TODA la tarjeta del formulario según el libro
+  // (COMPRA/VENTA/INGRESO/EGRESO) — de un vistazo, sin leer el select,
+  // en qué libro se está cargando (ver .carga-form-card.tipo-* en
+  // app.src.css). Pedido explícito 2026-09-19: antes era solo la franja
+  // de contexto de arriba (ya no existe en este modo, ver más arriba);
+  // ahora es toda la tarjeta. No se limpia entre un comprobante y el
+  // siguiente, así que se actualiza solo cuando el libro realmente
+  // cambia. ----------
+  const cargaFormCard = document.querySelector('.carga-form-card');
   function actualizarColorContexto() {
-    if (! cargaContexto || ! $('tipo_registro')) return;
-    cargaContexto.className = 'carga-contexto tipo-' + $('tipo_registro').value;
+    if (! cargaFormCard || ! $('tipo_registro')) return;
+    cargaFormCard.className = 'carga-form-card tipo-' + $('tipo_registro').value;
   }
   if ($('tipo_registro')) $('tipo_registro').addEventListener('change', actualizarColorContexto);
   actualizarColorContexto();
+
+  // ---------- "Cuenta" (config Compras/Ventas → fila "Cuenta") sigue al
+  // libro elegido: cambiar Tipo de registro reacomoda la sugerencia
+  // (Compras sugiere una cuenta, Ventas otra). Si esta empresa todavía
+  // no configuró esa fila para el libro elegido, cae al viejo default
+  // por balde de la ficha de Empresa (defaultsSelect.cuenta_grav_10_id)
+  // — mismo orden que ya usa el server (ver CargaComprobantesController::
+  // nuevo()), para no pisar al cargar la página con un valor distinto
+  // al que ya vino armado desde el server. También pisa los 3 baldes
+  // de abajo (son readonly — ver CamposComprobante — solo siguen a
+  // "Cuenta", ya no tienen default propio) para que no se queden
+  // mostrando la cuenta del libro anterior al cambiar Tipo de registro
+  // (bug real reportado: "no estira" lo configurado en la card). ----------
+  function actualizarCuentaLibro() {
+    const cuentaTexto = document.getElementById('campo_cuenta_texto');
+    if (! $('tipo_registro') || ! $('cuenta') || ! cuentaTexto) return;
+
+    const datos    = defaultsCuentaPorLibro[$('tipo_registro').value];
+    const id       = datos ? datos.id : (defaultsSelect.cuenta_grav_10_id || '');
+    const catalogo = cuentaTexto._cuentaCatalogo || {};
+    const texto    = id ? (catalogo[id] || '') : '';
+
+    $('cuenta').value = id;
+    cuentaTexto.value = texto;
+
+    (cuentaTexto.dataset.cuentaEspejo || '').split(',').filter(Boolean).forEach((destId) => {
+      const hidden  = document.getElementById(destId);
+      const visible = document.getElementById(destId + '_texto');
+      if (hidden) hidden.value = id;
+      if (visible) visible.value = texto;
+    });
+  }
+  if ($('tipo_registro')) $('tipo_registro').addEventListener('change', actualizarCuentaLibro);
 
   // tanto el Enter en el último campo como un click en "Guardar" pasan
   // por acá — un solo camino para guardar y seguir cargando
@@ -913,6 +1202,12 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
 
   function limpiarEntrada() {
     ordenEntrada.forEach((nombre) => {
+      // identificador_tipo/medio_generacion: pedido explícito de que
+      // sigan sin limpiarse entre un comprobante y el siguiente, igual
+      // que cuando vivían en la franja de contexto (ver
+      // CAMPOS_PERSISTENTES en el controller).
+      if (camposPersistentes.includes(nombre)) return;
+
       // ojo: acá va $(nombre) crudo, no elementoDe() — elementoDe()
       // resuelve al compañero de TEXTO visible de un datalist, y lo que
       // hay que limpiar/restaurar es el campo real que se postea.
@@ -927,6 +1222,14 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
         // de arriba — si no, el segundo comprobante de la carga rápida
         // ya no tenía la cuenta precargada.
         el.value = defaultsSelect[nombre] ?? '';
+        // cuenta_grav_10_id/etc (ver scaffold_helper 'cuenta') son un
+        // <input type=hidden> por debajo — hay que refrescar también el
+        // texto visible, si no queda mostrando la cuenta del comprobante
+        // anterior aunque el valor real ya haya vuelto al default.
+        if (el.type === 'hidden') {
+          const texto = document.getElementById(el.id + '_texto');
+          if (texto) texto.value = (texto._cuentaCatalogo && texto._cuentaCatalogo[el.value]) || '';
+        }
       } else {
         el.value = '';
         // datalist (ej. categoría, si algún día vuelve al loop): el
@@ -936,6 +1239,12 @@ $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ing
         if (texto) texto.value = '';
       }
     });
+    // "Cuenta" ya no pasa por el loop de arriba (cuenta_grav_10_id/5/
+    // exenta son 'hidden' de verdad, sin compañero de texto — ver el
+    // filtro de ordenEntrada más arriba), así que hay que refrescarla
+    // (y sus 3 espejos) a mano acá, si no el segundo comprobante de la
+    // carga rápida se quedaba con la cuenta del comprobante anterior.
+    actualizarCuentaLibro();
     document.querySelectorAll('.carga-entrada .field-badge').forEach((b) => b.remove());
     razonSocialAutocompletada = null;
     calcularTotal();

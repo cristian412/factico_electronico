@@ -73,6 +73,12 @@
         <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="6.5"/><path d="M10 3.5a6.5 6.5 0 0 1 0 13c-1.2 0-1.8-.7-1.8-1.6 0-.5.2-.8.2-1.3 0-.7-.5-1.1-1.2-1.1H6a2.5 2.5 0 0 1-2.5-2.5A6.5 6.5 0 0 1 10 3.5Z" fill="currentColor" fill-opacity=".18" stroke="none"/><circle cx="7" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="10.5" cy="6.5" r=".9" fill="currentColor" stroke="none"/><circle cx="13" cy="9" r=".9" fill="currentColor" stroke="none"/></svg>
         <span class="sb-label">Apariencia</span>
       </a>
+      <?php if (session()->get('rol') === 'owner'): ?>
+        <a class="nav-item <?= $activeNav === 'usuarios' ? 'active' : '' ?>" href="<?= site_url('estudio/usuarios') ?>">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="6.5" r="2.5"/><path d="M2.5 16.5c0-2.8 2-4.5 4.5-4.5s4.5 1.7 4.5 4.5"/><circle cx="14.5" cy="7" r="2"/><path d="M12.5 12.2c1.9.2 3.3 1.7 3.3 4"/></svg>
+          <span class="sb-label">Usuarios</span>
+        </a>
+      <?php endif; ?>
 
       <?php if ($empresaActiva ?? null): ?>
         <div class="sb-groupname">Empresa activa</div>
@@ -156,6 +162,12 @@
   <!-- ============ MAIN ============ -->
   <main class="content">
     <?= $this->include('partials/flash') ?>
+    <?php if (session()->get('email_verificado') === false) : ?>
+      <div class="alert alert-error">
+        Todavía no verificaste tu email. Revisá tu correo (y la carpeta de spam), o
+        <a href="<?= site_url('reenviar-verificacion') ?>">pedí que te lo reenviemos</a>.
+      </div>
+    <?php endif; ?>
     <?= $this->renderSection('content') ?>
   </main>
 </div>

@@ -98,6 +98,14 @@ class ConfiguracionContableController extends BaseController
     {
         parent::initController($request, $response, $logger);
 
+        // Las cuentas gravado 10%/5%/exento y de inversión salieron de
+        // acá (pedido explícito): un valor único "general" no distingue
+        // Compras de Ventas, y esa distinción ya es obligatoria (el IVA
+        // de una compra es Crédito/Activo, el de una venta es Débito/
+        // Pasivo — cuentas totalmente distintas, ver las cards Compras/
+        // Ventas). La cuenta de inversión por ahora no se usa. El dato
+        // viejo (empresas.default_cuenta_*) no se borra, solo deja de
+        // editarse desde acá.
         $this->campos = [
             'default_afecta_iva'        => ['tipo' => 'checkbox'],
             'default_afecta_ire'        => ['tipo' => 'checkbox'],
@@ -105,10 +113,7 @@ class ConfiguracionContableController extends BaseController
             'default_moneda_extranjera' => ['tipo' => 'checkbox'],
             'default_no_imputa'         => ['tipo' => 'checkbox'],
             'default_forma_pago_id'     => ['tipo' => 'select', 'perteneceA' => FormaPago::class, 'reglas' => 'permit_empty|is_natural_no_zero'],
-            'default_cuenta_grav_10_id' => ['tipo' => 'select', 'perteneceA' => CuentaContable::class, 'reglas' => 'permit_empty|is_natural_no_zero'],
-            'default_cuenta_grav_5_id'  => ['tipo' => 'select', 'perteneceA' => CuentaContable::class, 'reglas' => 'permit_empty|is_natural_no_zero'],
-            'default_cuenta_exenta_id'  => ['tipo' => 'select', 'perteneceA' => CuentaContable::class, 'reglas' => 'permit_empty|is_natural_no_zero'],
-            'default_cuenta_inversion_id' => ['tipo' => 'select', 'perteneceA' => CuentaContable::class, 'reglas' => 'permit_empty|is_natural_no_zero'],
+            'sistema_carga'             => ['tipo' => 'select', 'reglas' => 'required|in_list[manual,nuevo]'],
         ];
     }
 
@@ -125,10 +130,23 @@ class ConfiguracionContableController extends BaseController
             'default_moneda_extranjera' => ['label' => 'Moneda extranjera', 'tipo' => 'checkbox'],
             'default_no_imputa'         => ['label' => 'No imputa', 'tipo' => 'checkbox'],
             'default_forma_pago_id'     => ['label' => 'Forma de pago', 'tipo' => 'select', 'opciones' => model(FormaPago::class)->paraSelect()],
-            'default_cuenta_grav_10_id' => ['label' => 'Cuenta gravado 10%', 'tipo' => 'select', 'opciones' => $opcionesCuenta],
-            'default_cuenta_grav_5_id'  => ['label' => 'Cuenta gravado 5%', 'tipo' => 'select', 'opciones' => $opcionesCuenta],
-            'default_cuenta_exenta_id'  => ['label' => 'Cuenta exento', 'tipo' => 'select', 'opciones' => $opcionesCuenta],
-            'default_cuenta_inversion_id' => ['label' => 'Cuenta de inversión', 'tipo' => 'select', 'opciones' => $opcionesCuenta],
+        ];
+
+        // Card aparte (mismo <form>/misma acción guardarDefaults() — es
+        // un campo más de Empresa, no necesita su propia ruta): no es un
+        // valor que "precarga" un comprobante como los de arriba, es qué
+        // PANTALLA se usa para cargarlos. Separado visualmente para que
+        // no se lea como una opción más de esa lista.
+        $camposPantalla = [
+            'sistema_carga' => [
+                'label'    => 'Sistema de carga',
+                'tipo'     => 'select',
+                'opciones' => [
+                    'manual' => 'Carga manual (el de siempre)',
+                    'nuevo'  => 'Carga con el nuevo formato (denso, sin scroll)',
+                ],
+                'hint' => 'El mismo formulario y las mismas validaciones (OCR, SET, Enter para pasar de campo) — solo cambia cómo se ven agrupados los campos en "Cargar comprobante".',
+            ],
         ];
 
         $imputacionesPorLibro = array_column(model(ImputacionContable::class)->paraEmpresa((int) $empresaId), 'cuenta_id', 'tipo_registro');
@@ -147,6 +165,7 @@ class ConfiguracionContableController extends BaseController
             'empresa'              => $empresa,
             'empresaActiva'        => $empresa,
             'valores'              => model(ConfiguracionContable::class)->paraEmpresa((int) $empresaId),
+            'camposPantalla'       => $camposPantalla,
             'camposDefaults'       => $camposDefaults,
             'valoresDefaults'      => $empresa,
             'opcionesCuenta'       => $opcionesCuenta,

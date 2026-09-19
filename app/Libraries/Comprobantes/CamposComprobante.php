@@ -76,9 +76,11 @@ class CamposComprobante
                 'placeholder' => 'Ej: Honorarios profesionales de marzo',
                 'reglas'      => 'permit_empty|max_length[255]',
             ],
+            // radiobutton, mismo criterio que condicion_venta/
+            // medio_generacion (pedido explícito, 2026-09-19).
             'identificador_tipo' => [
                 'label'    => 'Tipo de identificador',
-                'tipo'     => 'select',
+                'tipo'     => 'radio',
                 'opciones' => ['ruc' => 'RUC', 'cedula' => 'Cédula'],
                 'reglas'   => 'required',
             ],
@@ -118,20 +120,33 @@ class CamposComprobante
                 'placeholder' => '001-001-0001234',
                 'reglas'      => 'permit_empty|max_length[30]',
             ],
+            // radiobutton en vez de <select> (pedido explícito,
+            // 2026-09-19: solo 2 opciones reales, ganan espacio en fila
+            // — ver scaffold_helper::scaffold_campos(), tipo 'radio').
             'condicion_venta' => [
                 'label'    => 'Condición de venta',
-                'tipo'     => 'select',
+                'tipo'     => 'radio',
                 'opciones' => ['contado' => 'Contado', 'credito' => 'Crédito'],
                 'reglas'   => 'required',
             ],
+            // radiobutton, solo 2 opciones (pedido explícito, 2026-09-19:
+            // "este superformulario es para cargar solamente
+            // comprobantes formato papel", vale tanto para carga nueva
+            // como para editar/verificar). El ENUM de `comprobantes`
+            // sigue teniendo 4 valores (el bot, al capturar por OCR/
+            // Marangatú, puede producir 'virtual'/'electronico' — ver
+            // ResumenComprobante::MEDIO_GENERACION_SET/ImportadorMarangatu)
+            // pero esos 2 ya no se eligen desde acá.
             'medio_generacion' => [
                 'label'    => 'Medio de generación',
-                'tipo'     => 'select',
+                'tipo'     => 'radio',
                 'opciones' => [
-                    'autoimpresor' => 'Autoimpresor',
+                    // "Autoimpr" (acortado, pedido explícito 2026-09-19):
+                    // el valor guardado sigue siendo 'autoimpresor', esto
+                    // es solo la etiqueta — "Autoimpresor" no entraba al
+                    // lado de "Preimpreso" sin achicar la letra demasiado.
+                    'autoimpresor' => 'Autoimpr',
                     'preimpreso'   => 'Preimpreso',
-                    'virtual'      => 'Comprobante virtual',
-                    'electronico'  => 'Documento electrónico',
                 ],
                 'reglas' => 'required',
             ],
@@ -142,34 +157,46 @@ class CamposComprobante
                 'reglas'     => 'permit_empty|is_natural_no_zero',
                 'opciones'   => static fn () => model(FormaPago::class)->paraSelect(),
             ],
-            'gravado_10' => ['label' => 'Gravado 10%', 'tipo' => 'number', 'reglas' => 'permit_empty|is_natural'],
+            // Campo VIRTUAL: no es una columna de comprobantes (no lleva
+            // 'reglas' ni 'perteneceA', ManejaCamposTrait lo ignora al
+            // guardar) — es un atajo de UI para no elegir 3 veces la
+            // misma cuenta. El usuario decide acá si esta compra es
+            // Mercadería/Servicios Básicos/Alquiler/Equipos... y
+            // factico.espejarCuenta() (ver 'data-cuenta-espejo' en
+            // scaffold_helper::cuenta_picker) copia esa elección a los
+            // 3 baldes de abajo apenas se elige — esos 3 siguen siendo
+            // los que de verdad se guardan y usa AsientoGenerador.
+            'cuenta' => [
+                'label'    => 'Cuenta',
+                'tipo'     => 'cuenta',
+                'hint'     => 'A qué gasto/costo/ingreso corresponde este comprobante (Mercadería, Servicios Básicos, Alquiler, Equipos...) — se aplica a los 3 montos de abajo.',
+                'opciones' => $empresaId ? model(CuentaContable::class)->paraSelect($empresaId) : [],
+                'espejo'   => ['cuenta_grav_10_id', 'cuenta_grav_5_id', 'cuenta_exenta_id'],
+            ],
+            'gravado_10' => ['label' => 'Gravado 10%', 'tipo' => 'monto', 'reglas' => 'permit_empty|is_natural'],
             // "es una mercadería o un bien de uso" — a qué cuenta del
-            // plan de cuentas imputar CADA balde, elegido a mano si
-            // hace falta distinguirlos (si se deja vacío, sigue
-            // resolviéndose por la cuenta por defecto del libro — ver
-            // AsientoGenerador/ImputacionContable).
+            // plan de cuentas imputar CADA balde. Ocultos (pedido
+            // explícito: mostrarlos aparte solo confundía, ya que
+            // siempre terminan mostrando lo mismo que "Cuenta" de
+            // arriba) — solo los pisa "Cuenta" vía 'espejo'; si se deja
+            // vacío, sigue resolviéndose por la cuenta por defecto del
+            // libro (ver AsientoGenerador/ImputacionContable).
             'cuenta_grav_10_id' => [
-                'label'      => 'Cuenta (gravado 10%)',
-                'tipo'       => 'select',
+                'tipo'       => 'hidden',
                 'perteneceA' => CuentaContable::class,
                 'reglas'     => 'permit_empty|is_natural_no_zero',
-                'opciones'   => $empresaId ? model(CuentaContable::class)->paraSelect($empresaId) : [],
             ],
-            'gravado_5' => ['label' => 'Gravado 5%', 'tipo' => 'number', 'reglas' => 'permit_empty|is_natural'],
+            'gravado_5' => ['label' => 'Gravado 5%', 'tipo' => 'monto', 'reglas' => 'permit_empty|is_natural'],
             'cuenta_grav_5_id' => [
-                'label'      => 'Cuenta (gravado 5%)',
-                'tipo'       => 'select',
+                'tipo'       => 'hidden',
                 'perteneceA' => CuentaContable::class,
                 'reglas'     => 'permit_empty|is_natural_no_zero',
-                'opciones'   => $empresaId ? model(CuentaContable::class)->paraSelect($empresaId) : [],
             ],
-            'exento' => ['label' => 'Exento', 'tipo' => 'number', 'reglas' => 'permit_empty|is_natural'],
+            'exento' => ['label' => 'Exento', 'tipo' => 'monto', 'reglas' => 'permit_empty|is_natural'],
             'cuenta_exenta_id' => [
-                'label'      => 'Cuenta (exento)',
-                'tipo'       => 'select',
+                'tipo'       => 'hidden',
                 'perteneceA' => CuentaContable::class,
                 'reglas'     => 'permit_empty|is_natural_no_zero',
-                'opciones'   => $empresaId ? model(CuentaContable::class)->paraSelect($empresaId) : [],
             ],
             // Montos de retención (IVA/Renta) que un agente de retención
             // le retuvo a la empresa en una venta, o que la empresa le
@@ -179,17 +206,17 @@ class CamposComprobante
             // restan de la cuenta de caja/clientes/proveedores y van a
             // una cuenta de retención aparte, distinta según sea venta
             // (a favor, activo) o compra (a pagar, pasivo).
-            'retencion_iva' => ['label' => 'Retención IVA', 'tipo' => 'number', 'reglas' => 'permit_empty|is_natural'],
-            'retencion_renta' => ['label' => 'Retención Renta', 'tipo' => 'number', 'reglas' => 'permit_empty|is_natural'],
+            'retencion_iva' => ['label' => 'Retención IVA', 'tipo' => 'monto', 'reglas' => 'permit_empty|is_natural'],
+            'retencion_renta' => ['label' => 'Retención Renta', 'tipo' => 'monto', 'reglas' => 'permit_empty|is_natural'],
             // "[F8] Gast/Inv" de Starsoft: partir la compra entre gasto e
             // inversión (bien de uso) — solo aplica a compras/egresos
             // (AsientoGenerador rechaza un monto acá en una venta). Sin
             // "cuenta por defecto" posible: qué activo fijo es (Rodados,
             // Muebles y Útiles...) varía comprobante a comprobante.
-            'monto_inversion' => ['label' => 'Monto inversión (activo fijo)', 'tipo' => 'number', 'reglas' => 'permit_empty|is_natural'],
+            'monto_inversion' => ['label' => 'Monto inversión (activo fijo)', 'tipo' => 'monto', 'reglas' => 'permit_empty|is_natural'],
             'cuenta_inversion_id' => [
                 'label'      => 'Cuenta de inversión',
-                'tipo'       => 'select',
+                'tipo'       => 'cuenta',
                 'perteneceA' => CuentaContable::class,
                 'reglas'     => 'permit_empty|is_natural_no_zero',
                 'opciones'   => $empresaId ? model(CuentaContable::class)->paraSelect($empresaId) : [],

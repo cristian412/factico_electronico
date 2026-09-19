@@ -6,10 +6,20 @@
   <div><h1>Configuración de carga de comprobantes</h1><p><?= esc($empresa['razon_social']) ?> — reglas de negocio que usa "Cargar comprobante" para esta empresa</p></div>
 </div>
 
-<div class="card" style="max-width:680px;margin-bottom:20px">
-  <div class="card-head"><h3>Valores por defecto para carga rápida</h3></div>
-  <form action="<?= site_url('empresas/' . $empresa['id'] . '/configuracion-contable/defaults') ?>" method="post">
-    <?= csrf_field() ?>
+<form action="<?= site_url('empresas/' . $empresa['id'] . '/configuracion-contable/defaults') ?>" method="post">
+  <?= csrf_field() ?>
+
+  <div class="card" style="max-width:680px;margin-bottom:20px">
+    <div class="card-head"><h3>Pantalla de carga de comprobantes</h3></div>
+    <div class="form-panel">
+      <div class="field-grid">
+        <?= scaffold_campos($camposPantalla, $valoresDefaults) ?>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="max-width:680px;margin-bottom:20px">
+    <div class="card-head"><h3>Valores por defecto para carga rápida</h3></div>
     <div class="form-panel">
       <p class="hint" style="margin:-6px 0 14px">Se usan para precargar cada comprobante nuevo de esta empresa — se pueden ajustar comprobante por comprobante igual.</p>
       <div class="field-grid">
@@ -17,8 +27,8 @@
       </div>
     </div>
     <div class="form-actions"><button type="submit" class="btn btn-primary">Guardar</button></div>
-  </form>
-</div>
+  </div>
+</form>
 
 <div class="card" style="max-width:680px;margin-bottom:20px">
   <div class="card-head"><h3>Timbrados de venta</h3></div>
@@ -81,16 +91,7 @@
       'cuenta_retencion_iva_compras_id'   => 'Retención IVA a pagar',
       'cuenta_retencion_renta_compras_id' => 'Retención Renta a pagar',
     ];
-    $selectCuenta = static function (string $nombre, $valorActual) use ($opcionesCuenta): string {
-      $actual = (string) $valorActual;
-      $html   = '<select class="select" id="campo_' . esc($nombre, 'attr') . '" name="' . esc($nombre, 'attr') . '">';
-      $html  .= '<option value="">Sin configurar</option>';
-      foreach ($opcionesCuenta as $valor => $texto) {
-        $sel   = ((string) $valor === $actual) ? 'selected' : '';
-        $html .= '<option value="' . esc((string) $valor, 'attr') . "\" {$sel}>" . esc((string) $texto) . '</option>';
-      }
-      return $html . '</select>';
-    };
+    $selectCuenta = static fn (string $nombre, $valorActual): string => cuenta_picker($nombre, $valorActual, $opcionesCuenta);
   ?>
   <form action="<?= site_url('empresas/' . $empresa['id'] . '/configuracion-contable/compras') ?>" method="post">
     <?= csrf_field() ?>
@@ -258,13 +259,8 @@
         <div class="field-grid">
           <?php foreach ($tiposRegistro as $tipo => $label): ?>
             <div class="field">
-              <label for="campo_cuenta_<?= esc($tipo, 'attr') ?>"><?= esc($label) ?></label>
-              <select id="campo_cuenta_<?= esc($tipo, 'attr') ?>" name="cuenta_<?= esc($tipo, 'attr') ?>">
-                <option value="">Sin configurar</option>
-                <?php foreach ($opcionesCuenta as $valor => $texto): ?>
-                  <option value="<?= esc((string) $valor, 'attr') ?>" <?= (string) ($imputacionesPorLibro[$tipo] ?? '') === (string) $valor ? 'selected' : '' ?>><?= esc($texto) ?></option>
-                <?php endforeach; ?>
-              </select>
+              <label for="campo_cuenta_<?= esc($tipo, 'attr') ?>" title="<?= esc($label) ?>"><?= esc($label) ?></label>
+              <?= cuenta_picker('cuenta_' . $tipo, $imputacionesPorLibro[$tipo] ?? null, $opcionesCuenta) ?>
             </div>
           <?php endforeach; ?>
         </div>

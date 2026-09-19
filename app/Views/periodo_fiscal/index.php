@@ -20,6 +20,11 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     <a href="<?= esc($urlPeriodo($periodoSiguiente)) ?>" class="btn btn-ghost" title="Mes siguiente">→</a>
     <button type="button" class="btn btn-ghost" id="btnAbrirPdf">Subir PDF</button>
     <button type="button" class="btn btn-primary" id="btnAbrirMarangatu">Importar Marangatú</button>
+    <?php if ($registroSetHabilitado): ?>
+      <a href="<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/registro-set') ?>" class="btn btn-danger" title="Descarga el .zip con el Registro SET del período (solo comprobantes aprobados y no virtuales/electrónicos)">Descargar Registro SET</a>
+    <?php else: ?>
+      <button type="button" class="btn btn-danger" disabled title="Se habilita cuando no queda ningún comprobante pendiente de verificación en el período">Descargar Registro SET</button>
+    <?php endif; ?>
   </div>
 </div>
 
@@ -79,7 +84,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
   ) ?>
 </div>
 
-<div class="card" style="margin-bottom:20px">
+<div class="card" style="margin-bottom:20px" id="tabla-aprobados">
   <div class="card-head"><h3>Aprobados</h3><span class="tag"><?= count($aprobados) ?></span></div>
   <?= scaffold_tabla(
       ['fecha_emision' => 'Fecha', 'razon_social' => 'Contraparte', 'numero_comprobante' => 'Comprobante', 'total_fmt' => 'Total', 'origen' => 'Origen'],

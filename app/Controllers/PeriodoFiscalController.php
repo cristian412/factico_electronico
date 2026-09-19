@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Libraries\Comprobantes\ExportadorRegistroSet;
 use App\Libraries\Comprobantes\ImportadorMarangatu;
 use App\Libraries\Comprobantes\LoteImportador;
 use App\Models\Comprobante;
@@ -50,6 +51,13 @@ class PeriodoFiscalController extends BaseController
             'resumen'       => $this->resumenGeneral($comprobantes, $pendientes, $aprobados, $rechazados),
             'resumenIva'    => $this->resumenIva($aprobados),
             'verificado'    => (bool) $this->request->getGet('verificado'),
+            // el botón de descarga del Registro SET se habilita recién
+            // cuando no queda nada pendiente de verificar en el período
+            // (pedido explícito, 2026-09-18) — ExportadorRegistroSet
+            // vuelve a chequear esto mismo del lado del servidor antes
+            // de generar el archivo, esto acá es solo para mostrar/
+            // deshabilitar el botón.
+            'registroSetHabilitado' => empty($pendientes),
         ]);
     }
 
@@ -158,7 +166,50 @@ class PeriodoFiscalController extends BaseController
                 . implode(' — ', array_map(static fn ($e) => "fila {$e['fila']}: {$e['motivo']}", array_slice($resumen['con_error'], 0, 5)));
         }
 
-        return redirect()->to(site_url('empresas/' . $empresaId . '/periodo/' . $periodo))->with('success', $mensaje);
+        // las filas de Marangatú entran directo como "aprobado" (ver
+        // docblock de ImportadorMarangatu), no pasan por "pendientes" —
+        // sin este ancla, el usuario se queda mirando el cartel de éxito
+        // y la sección de arriba (Pendientes) y nunca ve dónde cayeron
+        // las facturas que acaba de importar.
+        $ancla = $resumen['nuevos'] > 0 ? '#tabla-aprobados' : '';
+
+        return redirect()->to(site_url('empresas/' . $empresaId . '/periodo/' . $periodo) . $ancla)->with('success', $mensaje);
+    }
+
+    /**
+     * Descarga el .zip del Registro SET (ver docblock de
+     * ExportadorRegistroSet). El botón ya viene deshabilitado en la
+     * vista mientras haya pendientes, pero el chequeo se repite acá
+     * server-side — la URL es de acceso directo por GET, no hay forma
+     * de confiar en que el HTML disabled la frenó.
+     */
+    public function descargarRegistroSet($empresaId, $periodo)
+    {
+        $this->empresaOFalla($empresaId);
+
+        $exportador = new ExportadorRegistroSet();
+
+        if (! $exportador->listoParaDescargar((int) $empresaId, $periodo)) {
+            return redirect()->to(site_url('empresas/' . $empresaId . '/periodo/' . $periodo))
+                ->with('error', 'Todavía hay comprobantes pendientes de verificación en este período — no se puede descargar el Registro SET.');
+        }
+
+        try {
+            $rutaZip = $exportador->generarZip((int) $empresaId, $periodo);
+        } catch (\Throwable $e) {
+            log_message('error', 'PeriodoFiscalController::descargarRegistroSet() ' . $e->getMessage());
+
+            return redirect()->back()->with('error', 'No se pudo generar el Registro SET: ' . $e->getMessage());
+        }
+
+        $empresa       = model(Empresa::class)->find($empresaId);
+        $nombreArchivo = $exportador->nombreArchivo($empresa, $periodo);
+
+        // DownloadResponse no tiene un ->deleteAfterSend() propio (CI4) —
+        // el shutdown function corre después de que el body ya se mandó.
+        register_shutdown_function(static fn () => @unlink($rutaZip));
+
+        return $this->response->download($rutaZip, null)->setFileName($nombreArchivo);
     }
 
     private function resumenGeneral(array $todos, array $pendientes, array $aprobados, array $rechazados): array

@@ -37,6 +37,202 @@
     input.addEventListener('change', () => sincronizarDatalist(input));
   });
 
+  /* ---------- montos con separador de miles en vivo (Gravado 10%/5%,
+   * Exento, Retenciones, Monto inversión — ver scaffold_helper, tipo
+   * 'monto') ----------
+   * Mismo par visible+hidden que el datalist de arriba: el <input>
+   * visible muestra "150.000" mientras se tipea (Guaraníes, sin
+   * decimales), el <input type=hidden> (el que se postea) guarda solo
+   * los dígitos. factico.formatearMonto() queda expuesta porque
+   * cargar.php la reusa en su cascada de montos (gravado_10 → gravado_5
+   * → exento) en vez de reimplementar el mismo regex ahí. */
+  window.factico = window.factico || {};
+  factico.formatearMonto = function (digitos) {
+    return digitos.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  };
+  document.querySelectorAll('[data-monto-target]').forEach(input => {
+    const hidden = document.getElementById(input.dataset.montoTarget);
+    if (! hidden) return;
+
+    input.addEventListener('input', () => {
+      const digitos = input.value.replace(/\D/g, '');
+      // conserva la posición del cursor contando dígitos desde la
+      // izquierda (mismo truco que formatearNumeroComprobante en
+      // cargar.php) — si no, escribir en el medio de "150.000" siempre
+      // mandaba el cursor al final.
+      const digitosAntes = (input.value.slice(0, input.selectionStart).match(/\d/g) || []).length;
+      input.value = factico.formatearMonto(digitos);
+      let vistos = 0, pos = input.value.length;
+      if (digitosAntes === 0) {
+        pos = 0;
+      } else {
+        for (let i = 0; i < input.value.length; i++) {
+          if (/\d/.test(input.value[i])) vistos++;
+          if (vistos === digitosAntes) { pos = i + 1; break; }
+        }
+      }
+      input.setSelectionRange(pos, pos);
+
+      hidden.value = digitos;
+      hidden.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  });
+
+  /* ---------- selector de cuenta contable (modal buscable) ----------
+   * Reemplaza el <select> nativo para elegir una cuenta del plan de
+   * cuentas — ver scaffold_helper::cuenta_picker(). El <input> visible
+   * (data-cuenta-target="<id del hidden>") muestra "código — nombre";
+   * al borrarlo (o dejar lo que haya) y apretar Enter se abre un modal
+   * con buscador + navegación por flechas contra el catálogo completo
+   * (data-catalogo="<id>", el <script type=application/json> que
+   * imprimió cuenta_picker() — puede ser cientos de filas, por eso un
+   * modal en vez de un <datalist> nativo, que no navega bien a teclado). */
+  (function () {
+    const pickers = document.querySelectorAll('[data-cuenta-target]');
+    if (! pickers.length) return;
+
+    let modal, buscador, lista, inputActivo, valorOriginal, filas = [], indiceActivo = -1;
+
+    function catalogoDe(input) {
+      const el = document.querySelector('script[data-cuenta-catalogo="' + input.dataset.catalogo + '"]');
+      if (! el) return {};
+      try { return JSON.parse(el.textContent); } catch (e) { return {}; }
+    }
+
+    function construirModal() {
+      if (modal) return;
+      modal = document.createElement('div');
+      modal.className = 'cuenta-modal-backdrop';
+      modal.hidden = true;
+      modal.innerHTML = '<div class="cuenta-modal" role="dialog" aria-label="Buscar cuenta">'
+        + '<input type="text" class="cuenta-modal-buscador" placeholder="Buscar por código o nombre...">'
+        + '<div class="cuenta-modal-lista"></div>'
+        + '</div>';
+      document.body.appendChild(modal);
+      buscador = modal.querySelector('.cuenta-modal-buscador');
+      lista    = modal.querySelector('.cuenta-modal-lista');
+
+      modal.addEventListener('mousedown', (e) => { if (e.target === modal) cerrar(true); });
+      buscador.addEventListener('input', () => filtrar(buscador.value));
+      buscador.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown') { e.preventDefault(); mover(1); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); mover(-1); }
+        else if (e.key === 'Enter') { e.preventDefault(); elegirActiva(); }
+        else if (e.key === 'Escape') { e.preventDefault(); cerrar(true); }
+      });
+    }
+
+    function filtrar(query) {
+      const q = query.trim().toLowerCase();
+      filas = Object.entries(inputActivo._cuentaCatalogo).filter(([, texto]) => ! q || texto.toLowerCase().includes(q));
+      pintar();
+    }
+
+    function pintar() {
+      if (! filas.length) {
+        lista.innerHTML = '<div class="cuenta-modal-vacio">Sin resultados</div>';
+        indiceActivo = -1;
+        return;
+      }
+      lista.innerHTML = filas.map(([id, texto], i) =>
+        '<div class="cuenta-modal-fila' + (i === 0 ? ' activa' : '') + '" data-i="' + i + '">' + texto.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])) + '</div>'
+      ).join('');
+      indiceActivo = 0;
+      lista.querySelectorAll('.cuenta-modal-fila').forEach((fila) => {
+        fila.addEventListener('mouseenter', () => resaltar(Number(fila.dataset.i)));
+        fila.addEventListener('click', () => elegir(Number(fila.dataset.i)));
+      });
+    }
+
+    function resaltar(i) {
+      const filasEl = lista.querySelectorAll('.cuenta-modal-fila');
+      filasEl.forEach((f) => f.classList.remove('activa'));
+      if (filasEl[i]) { filasEl[i].classList.add('activa'); filasEl[i].scrollIntoView({ block: 'nearest' }); }
+      indiceActivo = i;
+    }
+
+    function mover(delta) {
+      if (! filas.length) return;
+      resaltar(Math.max(0, Math.min(filas.length - 1, indiceActivo + delta)));
+    }
+
+    function elegirActiva() {
+      if (indiceActivo >= 0) elegir(indiceActivo);
+    }
+
+    function elegir(i) {
+      const [id, texto] = filas[i];
+      const hidden = document.getElementById(inputActivo.dataset.cuentaTarget);
+      if (hidden) hidden.value = id;
+      inputActivo.value = texto;
+      espejarCuenta(inputActivo, id, texto);
+      cerrar(false);
+      inputActivo.focus();
+    }
+
+    // campo "Cuenta" único de la carga de comprobantes (ver
+    // CamposComprobante::definicion(), data-cuenta-espejo) — elegir ahí
+    // clasifica el comprobante entero, así que se refleja solo en los
+    // 3 baldes (gravado 10%/5%/exento) sin volver a elegir 3 veces.
+    function espejarCuenta(input, id, texto) {
+      const espejo = input.dataset.cuentaEspejo;
+      if (! espejo) return;
+      espejo.split(',').forEach((destId) => {
+        const hidden = document.getElementById(destId);
+        const visible = document.getElementById(destId + '_texto');
+        if (hidden) hidden.value = id;
+        if (visible) visible.value = texto;
+      });
+    }
+
+    function cerrar(restaurar) {
+      modal.hidden = true;
+      if (restaurar && inputActivo) inputActivo.value = valorOriginal;
+    }
+
+    function abrir(input) {
+      construirModal();
+      inputActivo   = input;
+      valorOriginal = input.value;
+      modal.hidden  = false;
+      buscador.value = input.value;
+      filtrar(buscador.value);
+      buscador.focus();
+      buscador.select();
+    }
+
+    pickers.forEach((input) => {
+      // readonly (ver scaffold_helper::cuenta_picker) = invariable a
+      // mano: no tiene lupita (no se imprime) y tampoco se abre con
+      // Enter — solo cambia cuando lo pisa otro campo por 'espejo'.
+      if (input.readOnly) return;
+      input._cuentaCatalogo = catalogoDe(input);
+      input.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        // el campo ya tiene algo (default precargado, o esta misma
+        // pantalla usa Enter para pasar al siguiente campo — ver
+        // ordenEntrada en cargar.php): dejar que ese Enter siga su
+        // curso normal, no abrir el modal. Solo se abre si está vacío
+        // (el usuario lo borró a propósito) — la lupita sigue abriendo
+        // siempre, tenga valor o no.
+        if (input.value.trim() !== '') return;
+        e.preventDefault(); // si no, Enter en un <input> vacío dispara el submit del form
+        e.stopPropagation(); // si no, cargar.php lo toma como "avanzar al siguiente campo" y le roba el foco al buscador recién abierto
+        abrir(input);
+      });
+    });
+
+    // lupita pegada al input (ver scaffold_helper::cuenta_picker) — mismo
+    // camino que el Enter, un atajo de mouse nada más.
+    document.querySelectorAll('[data-cuenta-abrir]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        const input = document.getElementById(btn.dataset.cuentaAbrir);
+        if (input) abrir(input);
+      });
+    });
+  })();
+
   /* ---------- acordeón del sidebar (Contabilidad) ---------- */
   document.querySelectorAll('.accordion').forEach(acc => {
     const body = document.getElementById(acc.dataset.target);
