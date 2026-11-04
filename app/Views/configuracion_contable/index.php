@@ -73,6 +73,13 @@
     // libro (ImputacionContable, fusionada acá desde "Cuenta por
     // defecto por libro" — ver ConfiguracionContableController).
     $comprasCuenta = ['cuenta_compras' => ['label' => 'Cuenta', 'valor' => $imputacionesPorLibro['compras'] ?? '', 'lado' => 'debe']];
+    // Precarga de "Cuenta de inversión" en un comprobante nuevo (activo
+    // fijo, campo "Monto inversión" en Cargar comprobante) — no es LA
+    // cuenta de inversión de la empresa (varía según qué se compró:
+    // Rodados, Muebles y Útiles, Equipos...), es solo la más usual para
+    // no elegirla a mano siempre; la cuenta puntual del comprobante
+    // siempre puede cambiarla, igual que el resto de esta card.
+    $comprasInversion = ['default_cuenta_inversion_id' => ['label' => 'Cuenta de inversión', 'valor' => $empresa['default_cuenta_inversion_id'] ?? '', 'lado' => 'debe']];
     $comprasFormaPago = [
       'Contado' => [
         'cuenta_caja_id'   => 'Efectivo',
@@ -108,6 +115,14 @@
             <?php foreach ($comprasCuenta as $nombre => $fila): ?>
               <tr>
                 <td class="strong"><?= esc($fila['label']) ?></td>
+                <td><?= $selectCuenta($nombre, $fila['valor']) ?></td>
+                <td class="marca"><?= $fila['lado'] === 'debe' ? 'x' : '' ?></td>
+                <td class="marca"><?= $fila['lado'] === 'haber' ? 'x' : '' ?></td>
+              </tr>
+            <?php endforeach; ?>
+            <?php foreach ($comprasInversion as $nombre => $fila): ?>
+              <tr>
+                <td class="strong" title="Precarga el campo 'Cuenta de inversión' al cargar un comprobante con monto de inversión (activo fijo) — se puede cambiar comprobante por comprobante, según qué se haya comprado.">Cuenta de inversión</td>
                 <td><?= $selectCuenta($nombre, $fila['valor']) ?></td>
                 <td class="marca"><?= $fila['lado'] === 'debe' ? 'x' : '' ?></td>
                 <td class="marca"><?= $fila['lado'] === 'haber' ? 'x' : '' ?></td>

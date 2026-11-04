@@ -107,6 +107,19 @@ if (! function_exists('empresa_badge_css')) {
     }
 }
 
+if (! function_exists('empresa_regimen_renta_label')) {
+    /** Etiqueta corta para badge — null si la empresa no tiene régimen de renta cargado. */
+    function empresa_regimen_renta_label(?string $regimen): ?string
+    {
+        return match ($regimen) {
+            'ire_general'  => 'IRE General',
+            'ire_simple'   => 'IRE SIMPLE',
+            'ire_resimple' => 'IRE RESIMPLE',
+            default        => null,
+        };
+    }
+}
+
 if (! function_exists('empresa_logo_url')) {
     function empresa_logo_url(?array $empresa): ?string
     {

@@ -15,4 +15,6 @@ class Integraciones extends BaseConfig
     public string $telegramToken = '';
     public string $openaiApiKey  = '';
     public string $setApiKey     = '';
+    public string $marangatuApiUrl      = 'https://factico.com.py/marangatu/api';
+    public string $marangatuInternalKey = '';
 }

@@ -141,8 +141,8 @@ $dividirEnDosColumnas = static function (array $campos, string $cortarAntesDe): 
     <div class="foto-panel">
       <div class="foto-toolbar">
         <button type="button" class="btn btn-ghost btn-sm" id="btnElegirFoto">Elegir foto</button>
-        <button type="button" class="btn btn-ghost btn-sm" id="btnZoom" disabled>Zoom</button>
-        <button type="button" class="btn btn-primary btn-sm" id="btnOcr" disabled>✨ Aplicar OCR</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnZoom" <?= $fotoUrl ? '' : 'disabled' ?>>Zoom</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnOcr" <?= $fotoUrl ? '' : 'disabled' ?>>✨ Aplicar OCR</button>
       </div>
       <input type="file" id="campo_foto" name="foto" accept="image/*" style="display:none">
 
@@ -240,7 +240,7 @@ $dividirEnDosColumnas = static function (array $campos, string $cortarAntesDe): 
         [$camposResto, $camposFlags] = $separarFlags($camposEdicionOrdenados);
         ?>
         <input type="hidden" name="empresa_id" value="<?= esc($valores['empresa_id'], 'attr') ?>">
-        <input type="hidden" name="tipo_registro" value="<?= esc($valores['tipo_registro'], 'attr') ?>">
+        <input type="hidden" id="campo_tipo_registro" name="tipo_registro" value="<?= esc($valores['tipo_registro'], 'attr') ?>">
         <div class="carga-contexto">
           <div class="carga-empresa-activa">
             <span class="eyebrow">Empresa</span>
@@ -607,6 +607,11 @@ $dividirEnDosColumnas = static function (array $campos, string $cortarAntesDe): 
   });
 
   btnZoom.addEventListener('click', () => fotoViewport.classList.toggle('zoomed'));
+  // El CSS le pone cursor:zoom-in/zoom-out a la imagen (ver .foto-viewport
+  // img en app.src.css) prometiendo que se puede hacer click directo
+  // sobre la foto para hacer zoom — hacía falta conectar ese click,
+  // antes solo funcionaba el botón.
+  fotoPreview.addEventListener('click', () => fotoViewport.classList.toggle('zoomed'));
 
   // ---------- divisor arrastrable foto/formulario (pedido explícito) ----------
   // El ancho elegido se recuerda entre una carga y la siguiente (pedido
@@ -700,6 +705,23 @@ $dividirEnDosColumnas = static function (array $campos, string $cortarAntesDe): 
         }
 
         delete campos.csrf_token;
+
+        // La IA siempre devuelve DOS pares posibles: identificador/razon_social
+        // (el emisor de la factura) y cliente_ruc/cliente_razon_social (a
+        // quién se le factura). Cuál de los dos es "la contraparte" del
+        // comprobante depende de si esta empresa está vendiendo o comprando
+        // — en compras/egresos la contraparte es el emisor (proveedor); en
+        // ventas/ingresos la empresa ES el emisor, así que la contraparte
+        // es el cliente. Mismo criterio que ya usa el bot de Telegram
+        // (ver ProcesadorFoto::armarBorrador()).
+        const esVenta = $('tipo_registro') && ['ventas', 'ingresos'].includes($('tipo_registro').value);
+        if (esVenta) {
+          if (campos.cliente_ruc) campos.identificador = campos.cliente_ruc;
+          if (campos.cliente_razon_social) campos.razon_social = campos.cliente_razon_social;
+        }
+        delete campos.cliente_ruc;
+        delete campos.cliente_razon_social;
+
         for (const nombre in campos) {
           if (campos[nombre] === null || campos[nombre] === undefined) continue;
 
@@ -759,6 +781,24 @@ $dividirEnDosColumnas = static function (array $campos, string $cortarAntesDe): 
     });
   }
 
+  // ---------- identificador: autocompletar el dígito verificador del RUC ----------
+  // Algoritmo real de la SET (módulo 11, básico 9): cada dígito del RUC
+  // (de derecha a izquierda) se multiplica por 2,3,4,5,6,7,8,9,2,3...
+  // en ciclo; el DV sale de 11 menos el resto de esa suma sobre 11 (si
+  // el resto es 0 o 1, el DV es 0). Verificado contra RUC reales de la
+  // base (1591666-9, 80015292-1, etc.) antes de confiar en esto.
+  function calcularDvRuc(numero) {
+    let total = 0;
+    let mult  = 2;
+    for (let i = numero.length - 1; i >= 0; i--) {
+      total += parseInt(numero[i], 10) * mult;
+      mult = mult === 9 ? 2 : mult + 1;
+    }
+    const dv = 11 - (total % 11);
+
+    return dv >= 10 ? 0 : dv;
+  }
+
   // ---------- identificador: autocompleta razón social (historial propio, después padrón real) ----------
   // razonSocialAutocompletada guarda el último valor que PUSO este mismo
   // autocompletado — así, si cambian el identificador por el de otra
@@ -771,8 +811,17 @@ $dividirEnDosColumnas = static function (array $campos, string $cortarAntesDe): 
   let razonSocialAutocompletada = null;
   if ($('identificador')) {
     $('identificador').addEventListener('blur', () => {
-      const valor = $('identificador').value.trim();
+      let valor = $('identificador').value.trim();
       if (! valor) return;
+
+      // Tipeó el RUC sin "-DV" — se lo completamos solos (ahorra un
+      // paso). Solo cuando el tipo de identificador es RUC (una Cédula
+      // no lleva este dígito) y el valor es puramente numérico, si no
+      // ya tiene guión (con DV a mano, posiblemente corregido) y no se toca.
+      if (valorDe('identificador_tipo') === 'ruc' && /^\d{5,9}$/.test(valor)) {
+        valor = valor + '-' + calcularDvRuc(valor);
+        $('identificador').value = valor;
+      }
 
       fetch('<?= site_url('comprobantes/consultar-identificador') ?>/' + encodeURIComponent(valor))
         .then((r) => r.json())
@@ -783,7 +832,8 @@ $dividirEnDosColumnas = static function (array $campos, string $cortarAntesDe): 
               campoRazonSocial.value = res.razon_social;
             }
             razonSocialAutocompletada = res.razon_social;
-            setBadge('identificador', res.fuente === 'padron' ? 'RUC ✓ padrón' : 'RUC ✓ ya cargado', 'ok');
+            const etiquetaFuente = { set: 'RUC ✓ SET', local: 'RUC ✓ ya cargado', padron: 'RUC ✓ padrón', historial: 'RUC ✓ ya cargado' };
+            setBadge('identificador', etiquetaFuente[res.fuente] || 'RUC ✓ ya cargado', 'ok');
           } else {
             razonSocialAutocompletada = null;
             setBadge('identificador', 'No encontrado', 'neutral');
@@ -907,12 +957,27 @@ $dividirEnDosColumnas = static function (array $campos, string $cortarAntesDe): 
   }
 
   // ---------- timbrado: valida contra la SET (compras) al perder foco el timbrado o el número ----------
+  // El timbrado SIEMPRE pertenece a quien emite el comprobante — en
+  // compras/egresos eso coincide con la contraparte (campo identificador,
+  // ver más abajo), pero en ventas/ingresos la que emite es ESTA empresa,
+  // no el cliente que quedó en identificador. Sin esto, validarTimbradoSet()
+  // termina consultando el timbrado contra el RUC del cliente y la SET
+  // siempre lo rechaza ("el timbrado no corresponde al RUC invocado").
+  // ruc y dv van en columnas separadas en empresas (a diferencia de
+  // "identificador", que ya viaja como "numero-dv" en un solo string) —
+  // ValidadorTimbrado exige el formato con guión, sin eso responde
+  // directo "RUC inválido" sin llegar a consultar la SET.
+  const EMPRESA_RUC = '<?= esc(($empresaActiva['ruc'] ?? '') && ($empresaActiva['dv'] ?? '') ? $empresaActiva['ruc'] . '-' . $empresaActiva['dv'] : '', 'js') ?>';
+
   function validarTimbradoSet() {
     const timbrado = $('timbrado') ? $('timbrado').value.trim() : '';
     if (! timbrado) return;
 
+    const esVentaTimbrado = $('tipo_registro') && ['ventas', 'ingresos'].includes($('tipo_registro').value);
+    const identificadorEmisor = esVentaTimbrado ? EMPRESA_RUC : ($('identificador') ? $('identificador').value : '');
+
     const qs = new URLSearchParams({
-      identificador:      $('identificador') ? $('identificador').value : '',
+      identificador:      identificadorEmisor,
       timbrado:           timbrado,
       numero_comprobante: $('numero_comprobante') ? $('numero_comprobante').value.trim() : '',
       fecha_emision:      $('fecha_emision') ? $('fecha_emision').value : '',

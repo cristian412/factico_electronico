@@ -82,7 +82,7 @@
 
       <?php if ($empresaActiva ?? null): ?>
         <div class="sb-groupname">Empresa activa</div>
-        <a class="empresa-card" href="<?= site_url('empresas/' . $empresaId . '/editar') ?>">
+        <a class="empresa-card" href="<?= site_url('empresas/' . $empresaId) ?>">
           <?php $logoUrl = empresa_logo_url($empresaActiva); ?>
           <div class="mono-badge" style="<?= $logoUrl ? 'background-image:url(' . esc($logoUrl, 'attr') . ')' : '' ?>; width:32px; height:32px; font-size:12px;">
             <?= $logoUrl ? '' : esc(empresa_iniciales($empresaActiva['razon_social'])) ?>
@@ -90,11 +90,15 @@
           <div class="meta"><b><?= esc($empresaActiva['razon_social']) ?></b><small>RUC <?= esc($empresaActiva['ruc'] ?? '—') ?></small></div>
         </a>
 
+        <a class="nav-item <?= $activeNav === 'panel' ? 'active' : '' ?>" href="<?= site_url('empresas/' . $empresaId) ?>">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="6" height="6" rx="1.2"/><rect x="11" y="3" width="6" height="6" rx="1.2"/><rect x="3" y="11" width="6" height="6" rx="1.2"/><rect x="11" y="11" width="6" height="6" rx="1.2"/></svg>
+          <span class="sb-label">Resumen</span>
+        </a>
         <a class="nav-item <?= $activeNav === 'comprobantes' ? 'active' : '' ?>" href="<?= site_url('comprobantes') . '?empresa_id=' . $empresaId ?>">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 2.5h10v15l-2-1.3-1.6 1.3-1.6-1.3-1.6 1.3-1.6-1.3-1.6 1.3v-15Z"/><path d="M7.2 6.5h5.6M7.2 9.3h5.6M7.2 12.1h3.4"/></svg>
           <span class="sb-label">Comprobantes</span>
         </a>
-        <a class="nav-item <?= $activeNav === 'periodo-fiscal' ? 'active' : '' ?>" href="<?= site_url('empresas/' . $empresaId . '/periodo/' . date('Y-m')) ?>">
+        <a class="nav-item <?= $activeNav === 'periodo-fiscal' ? 'active' : '' ?>" href="<?= site_url('empresas/' . $empresaId . '/periodo/' . date('Y-m', strtotime('first day of last month'))) ?>">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="14" height="13" rx="1.5"/><path d="M3 7.5h14M6.5 2.5v3M13.5 2.5v3"/><path d="M6.5 11l1.8 1.8L11 10"/></svg>
           <span class="sb-label">Período fiscal</span>
         </a>
@@ -125,6 +129,10 @@
         <a class="nav-item <?= $activeNav === 'timbrados' ? 'active' : '' ?>" href="<?= site_url('empresas/' . $empresaId . '/timbrados') ?>">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M3 8h14M6.5 11.5h3"/></svg>
           <span class="sb-label">Timbrados</span>
+        </a>
+        <a class="nav-item <?= $activeNav === 'marangatu' ? 'active' : '' ?>" href="<?= site_url('empresas/' . $empresaId . '/marangatu') ?>">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="9" r="6"/><path d="M13.3 13.3 17 17"/></svg>
+          <span class="sb-label">Marangatú</span>
         </a>
         <a class="nav-item <?= $activeNav === 'config-empresa' ? 'active' : '' ?>" href="<?= site_url('empresas/' . $empresaId . '/editar') ?>">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.6"/><path d="M10 3v1.6M10 15.4V17M17 10h-1.6M4.6 10H3M14.7 5.3l-1.1 1.1M6.4 13.6l-1.1 1.1M14.7 14.7l-1.1-1.1M6.4 6.4 5.3 5.3"/></svg>

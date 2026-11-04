@@ -1,0 +1,421 @@
+<?php
+
+namespace App\Libraries\Integraciones;
+
+use App\Models\MarangatuConsulta;
+use CodeIgniter\HTTP\CURLRequest;
+use Config\Integraciones;
+use Throwable;
+
+/**
+ * Cliente de la API propia de integración con Marangatú
+ * (https://factico.com.py/marangatu/api/... — repo aparte "marangatu":
+ * un microservicio Python/Selenium que hace login real con Chrome
+ * headless más esta API PHP liviana que lo orquesta y expone por
+ * HTTP). Cada llamada — exitosa o no — queda registrada en
+ * `marangatu_consultas` (ver esa migración) para auditoría: qué se
+ * consultó, cuándo, y la respuesta cruda tal cual la devolvió
+ * Marangatú.
+ *
+ * Deliberadamente NO vuelca el resultado de comprobantes-registrados a
+ * `Comprobante` — y esto NO es una limitación temporal por falta de
+ * ejemplo: ya se confirmó con un caso real (RUC 1591666, agosto 2026,
+ * 12 compras + 3 ventas) que esta API devuelve por fila solo
+ * {comprobanteId, fechaEmision, formaPresentacion, identificacionInformado,
+ * montoTotal, nombreRazonSocial(Infor), numeroComprobante, periodo, ruc,
+ * timbrado, tipoComprobante, tipoRegistro} — le FALTAN columnas que sí
+ * trae el .xlsx y que ImportadorMarangatu necesita: Monto Gravado 10%/5%,
+ * Monto No Gravado/Exento, CDC (viene null en ventas), Condición de la
+ * Operación (contado/crédito), Imputa IVA/IRE/IRP. Sin esos datos no se
+ * puede armar un asiento contable correcto — por eso esta consulta sirve
+ * solo como conteo/alerta ("hay 12 comprobantes nuevos"), nunca como
+ * reemplazo de "Importar Marangatú". Si en algún momento Marangatú suma
+ * esas columnas a este endpoint, recién ahí tendría sentido alimentar
+ * ImportadorMarangatu desde acá en vez de solo loguear.
+ */
+class MarangatuClient
+{
+    private CURLRequest $http;
+    private string $baseUrl;
+    private string $internalKey;
+
+    public function __construct(?CURLRequest $http = null)
+    {
+        $this->http = $http ?? service('curlrequest');
+
+        $config            = config(Integraciones::class);
+        $this->baseUrl     = rtrim($config->marangatuApiUrl, '/');
+        $this->internalKey = $config->marangatuInternalKey;
+    }
+
+    /** @return array{ok: bool, resultado?: mixed, error?: string} */
+    public function consultarCuentaCorriente(array $empresa): array
+    {
+        return $this->llamar($empresa, 'cuenta_corriente', '/cuenta-corriente.php', []);
+    }
+
+    /**
+     * Timbrados ACTIVOS de la empresa, con 'dias_para_vencer' ya calculado
+     * — el campo RUC de esa pantalla en Marangatú es readonly (solo el RUC
+     * propio, no terceros), así que esto siempre trae los timbrados de
+     * $empresa['ruc']. Ver ActualizarTimbradosMarangatu, que la llama por
+     * cron y cachea el resultado en `timbrados_marangatu` para que el
+     * dashboard no tenga que disparar un login real en cada carga.
+     *
+     * @return array{ok: bool, resultado?: array{timbrados: array, cantidad_total: int}, error?: string}
+     */
+    public function consultarTimbrados(array $empresa): array
+    {
+        return $this->llamar($empresa, 'timbrados', '/timbrados.php', []);
+    }
+
+    /**
+     * @param string $tipoRegistro VENTAS|COMPRAS|INGRESOS|EGRESOS
+     * @param string $fechaDesde   DD/MM/YYYY
+     * @param string $fechaHasta   DD/MM/YYYY (maximo 1 mes de diferencia con fechaDesde — lo valida Marangatu)
+     *
+     * @return array{ok: bool, resultado?: mixed, error?: string}
+     */
+    public function consultarComprobantesRegistrados(
+        array $empresa,
+        string $tipoRegistro,
+        string $fechaDesde,
+        string $fechaHasta
+    ): array {
+        return $this->llamar($empresa, 'comprobantes_registrados', '/comprobantes-registrados.php', [
+            'tipo_registro' => $tipoRegistro,
+            'fecha_desde'   => $fechaDesde,
+            'fecha_hasta'   => $fechaHasta,
+        ]);
+    }
+
+    /**
+     * "Consultas > Consultar Cuenta Corriente", variante legacy "Estado de
+     * Cuenta": deuda desglosada (tributo/interes/mora/multa) y DDJJ sin
+     * presentar — más rico que consultarCuentaCorriente() (esa sola da
+     * totales de débito/crédito por impuesto).
+     *
+     * @return array{ok: bool, resultado?: array{secciones: array, link_imprimir_pdf: ?string}, error?: string}
+     */
+    public function consultarEstadoCuenta(array $empresa): array
+    {
+        return $this->llamar($empresa, 'estado_cuenta', '/estado-cuenta.php', []);
+    }
+
+    /**
+     * Arranca la consulta integral ("CONSULTAR MARANGATU": datos básicos,
+     * declaraciones, cuenta corriente, timbrados 5 años, certificado de
+     * cumplimiento) en el microservicio y devuelve de inmediato un job_id
+     * para hacer polling con obtenerEstadoConsultaTodo(). Una sola llamada
+     * síncrona de +60s se corta en el proxy de Render, por eso el diseño es
+     * arrancar + consultar estado por separado (igual que allá).
+     *
+     * @return array{ok: bool, job_id?: string, pasos_totales?: int, error?: string}
+     */
+    public function iniciarConsultaTodo(array $empresa): array
+    {
+        if (empty($empresa['marangatu_pass'])) {
+            return ['ok' => false, 'error' => 'Esta empresa no tiene configurada la clave de Marangatú (Editar empresa → Portales fiscales).'];
+        }
+
+        try {
+            $response = $this->http->request('POST', $this->baseUrl . '/consulta-completa.php', [
+                'headers' => [
+                    'Content-Type'   => 'application/json',
+                    'X-Internal-Key' => $this->internalKey,
+                ],
+                'json'    => [
+                    'usuario' => $empresa['ruc'],
+                    'clave'   => $empresa['marangatu_pass'],
+                ],
+                'timeout' => 90,
+            ]);
+
+            $decodificado = json_decode((string) $response->getBody(), true);
+            if (is_array($decodificado) && ! empty($decodificado['ok'])) {
+                return ['ok' => true, 'job_id' => $decodificado['job_id'], 'pasos_totales' => $decodificado['pasos_totales']];
+            }
+
+            return ['ok' => false, 'error' => is_array($decodificado) ? ($decodificado['error'] ?? 'Respuesta inesperada de la API') : 'Respuesta no-JSON de la API'];
+        } catch (Throwable $e) {
+            log_message('error', 'MarangatuClient::iniciarConsultaTodo: ' . $e->getMessage());
+
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Progreso/resultado de un job iniciado con iniciarConsultaTodo(). La
+     * primera vez que ve el job en estado 'completo' o 'error' lo deja
+     * registrado en `marangatu_consultas` (histórico de peticiones) — las
+     * llamadas de polling intermedias ('en_progreso') no generan fila, para
+     * no llenar el histórico con decenas de filas por una sola consulta.
+     *
+     * @return array{ok: bool, estado?: string, paso_actual?: string, pasos_completados?: int, pasos_totales?: int, resultado?: array, error?: string}
+     */
+    public function obtenerEstadoConsultaTodo(array $empresa, string $jobId): array
+    {
+        try {
+            $response = $this->http->request('POST', $this->baseUrl . '/consulta-completa-estado.php', [
+                'headers' => [
+                    'Content-Type'   => 'application/json',
+                    'X-Internal-Key' => $this->internalKey,
+                ],
+                'json'    => [
+                    'usuario' => $empresa['ruc'],
+                    'clave'   => $empresa['marangatu_pass'],
+                    'job_id'  => $jobId,
+                ],
+                'timeout' => 20,
+            ]);
+
+            $decodificado = json_decode((string) $response->getBody(), true);
+            if (! is_array($decodificado) || empty($decodificado['ok'])) {
+                return ['ok' => false, 'error' => is_array($decodificado) ? ($decodificado['error'] ?? 'Respuesta inesperada de la API') : 'Respuesta no-JSON de la API'];
+            }
+
+            if (in_array($decodificado['estado'] ?? null, ['completo', 'error'], true)) {
+                $this->registrarConsultaTodoUnaVez($empresa, $jobId, $decodificado);
+            }
+
+            unset($decodificado['ok']);
+
+            return ['ok' => true] + $decodificado;
+        } catch (Throwable $e) {
+            log_message('error', 'MarangatuClient::obtenerEstadoConsultaTodo: ' . $e->getMessage());
+
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Descarga el Excel real "Detalle de Comprobantes Registrados" (Gravado
+     * 10%/5%, Exento, CDC, Condición, Imputa IVA/IRE/IRP incluidos — las
+     * columnas que comprobantesRegistrados() NO trae, ver docblock de esta
+     * clase) y lo guarda en writable/, listo para
+     * ImportadorMarangatu::importar(). Usada por
+     * ProcesarComprobantesVirtualesMarangatu en vez del flujo manual
+     * "descargar de Marangatú → subir a Importar Marangatú".
+     *
+     * @return array{ok: bool, ruta?: string, error?: string}
+     */
+    public function descargarExcelComprobantesRegistrados(
+        array $empresa,
+        string $tipoRegistro,
+        string $fechaDesde,
+        string $fechaHasta
+    ): array {
+        if (empty($empresa['marangatu_pass'])) {
+            return ['ok' => false, 'error' => 'Esta empresa no tiene configurada la clave de Marangatú (Editar empresa → Portales fiscales).'];
+        }
+
+        $inicio    = microtime(true);
+        $exitoso   = false;
+        $error     = null;
+        $ruta      = null;
+
+        try {
+            $response = $this->http->request('POST', $this->baseUrl . '/comprobantes-registrados/excel', [
+                'headers' => [
+                    'Content-Type'   => 'application/json',
+                    'X-Internal-Key' => $this->internalKey,
+                ],
+                'json'    => [
+                    'usuario'       => $empresa['ruc'],
+                    'clave'         => $empresa['marangatu_pass'],
+                    'tipo_registro' => $tipoRegistro,
+                    'fecha_desde'   => $fechaDesde,
+                    'fecha_hasta'   => $fechaHasta,
+                ],
+                'timeout' => 90,
+            ]);
+
+            $decodificado = json_decode((string) $response->getBody(), true);
+
+            if (is_array($decodificado) && ! empty($decodificado['ok']) && ! empty($decodificado['contenido_base64'])) {
+                $carpeta = WRITEPATH . 'uploads/marangatu_excel/' . $empresa['contador_id'];
+                if (! is_dir($carpeta)) {
+                    mkdir($carpeta, 0755, true);
+                }
+
+                $nombreOriginal = basename((string) ($decodificado['nombre_archivo'] ?? 'comprobantes.xlsx'));
+                $ruta           = $carpeta . '/' . $empresa['id'] . '_' . $tipoRegistro . '_' . date('YmdHis') . '_' . $nombreOriginal;
+
+                file_put_contents($ruta, base64_decode((string) $decodificado['contenido_base64']));
+                $exitoso = true;
+            } else {
+                $error = is_array($decodificado) ? ($decodificado['error'] ?? 'Respuesta inesperada de la API') : 'Respuesta no-JSON de la API';
+            }
+        } catch (Throwable $e) {
+            $error = $e->getMessage();
+            log_message('error', 'MarangatuClient::descargarExcelComprobantesRegistrados: ' . $e->getMessage());
+        }
+
+        $duracionMs = (int) round((microtime(true) - $inicio) * 1000);
+
+        model(MarangatuConsulta::class)->insert([
+            'empresa_id'  => (int) $empresa['id'],
+            'tipo'        => 'excel_comprobantes_registrados',
+            'parametros'  => json_encode(['tipo_registro' => $tipoRegistro, 'fecha_desde' => $fechaDesde, 'fecha_hasta' => $fechaHasta], JSON_UNESCAPED_UNICODE),
+            'exitoso'     => $exitoso ? 1 : 0,
+            'respuesta'   => $exitoso ? $ruta : $error,
+            'duracion_ms' => $duracionMs,
+        ]);
+
+        return $exitoso ? ['ok' => true, 'ruta' => $ruta] : ['ok' => false, 'error' => $error ?? 'Error desconocido'];
+    }
+
+    /**
+     * Imputa (modo "Imputar todo") los comprobantes virtuales/electrónicos
+     * de Compras o Ventas de un período hacia una obligación (IVA GENERAL /
+     * IRP-RSP / IRE / No Imputar) — a diferencia del resto de esta clase,
+     * ESCRIBE de verdad ante el SET (no es una consulta), ver docblock de
+     * imputar_comprobantes_virtuales() en el microservicio para el detalle
+     * del flujo y la advertencia sobre qué partes están verificadas en vivo.
+     *
+     * @return array{ok: bool, sin_pendientes?: bool, cantidad_comprobantes?: int, monto_total?: int, mensaje?: string, error?: string}
+     */
+    public function imputarComprobantes(array $empresa, string $tipoRegistro, int $anio, int $mes, string $obligacion): array
+    {
+        if (empty($empresa['marangatu_pass'])) {
+            return ['ok' => false, 'error' => 'Esta empresa no tiene configurada la clave de Marangatú (Editar empresa → Portales fiscales).'];
+        }
+
+        $inicio    = microtime(true);
+        $exitoso   = false;
+        $resultado = null;
+        $error     = null;
+
+        try {
+            $response = $this->http->request('POST', $this->baseUrl . '/imputar-comprobantes', [
+                'headers' => [
+                    'Content-Type'   => 'application/json',
+                    'X-Internal-Key' => $this->internalKey,
+                ],
+                'json'    => [
+                    'usuario'       => $empresa['ruc'],
+                    'clave'         => $empresa['marangatu_pass'],
+                    'tipo_registro' => $tipoRegistro,
+                    'anio'          => $anio,
+                    'mes'           => $mes,
+                    'obligacion'    => $obligacion,
+                ],
+                'timeout' => 150,
+            ]);
+
+            $decodificado = json_decode((string) $response->getBody(), true);
+
+            if (is_array($decodificado) && ! empty($decodificado['ok'])) {
+                $exitoso   = true;
+                $resultado = $decodificado;
+            } else {
+                $error = is_array($decodificado) ? ($decodificado['error'] ?? 'Respuesta inesperada de la API') : 'Respuesta no-JSON de la API';
+            }
+        } catch (Throwable $e) {
+            $error = $e->getMessage();
+            log_message('error', 'MarangatuClient::imputarComprobantes: ' . $e->getMessage());
+        }
+
+        $duracionMs = (int) round((microtime(true) - $inicio) * 1000);
+
+        model(MarangatuConsulta::class)->insert([
+            'empresa_id'  => (int) $empresa['id'],
+            'tipo'        => 'imputacion_' . strtolower($tipoRegistro),
+            'parametros'  => json_encode(['anio' => $anio, 'mes' => $mes, 'obligacion' => $obligacion], JSON_UNESCAPED_UNICODE),
+            'exitoso'     => $exitoso ? 1 : 0,
+            'respuesta'   => json_encode($exitoso ? $resultado : $error, JSON_UNESCAPED_UNICODE),
+            'duracion_ms' => $duracionMs,
+        ]);
+
+        return $exitoso ? $resultado : ['ok' => false, 'error' => $error ?? 'Error desconocido'];
+    }
+
+    private function registrarConsultaTodoUnaVez(array $empresa, string $jobId, array $estado): void
+    {
+        $modelo = model(MarangatuConsulta::class);
+
+        $yaRegistrado = $modelo
+            ->where('empresa_id', (int) $empresa['id'])
+            ->where('tipo', 'consulta_completa')
+            ->like('parametros', $jobId)
+            ->first();
+
+        if ($yaRegistrado) {
+            return;
+        }
+
+        $exitoso    = ($estado['estado'] ?? null) === 'completo';
+        $duracionMs = isset($estado['creado_en'])
+            ? (int) round((microtime(true) - (float) $estado['creado_en']) * 1000)
+            : null;
+
+        $modelo->insert([
+            'empresa_id'  => (int) $empresa['id'],
+            'tipo'        => 'consulta_completa',
+            'parametros'  => json_encode(['job_id' => $jobId], JSON_UNESCAPED_UNICODE),
+            'exitoso'     => $exitoso ? 1 : 0,
+            'respuesta'   => json_encode($exitoso ? ($estado['resultado'] ?? null) : ($estado['error'] ?? null), JSON_UNESCAPED_UNICODE),
+            'duracion_ms' => $duracionMs,
+        ]);
+    }
+
+    private function llamar(array $empresa, string $tipo, string $endpoint, array $parametrosExtra): array
+    {
+        if (empty($empresa['marangatu_pass'])) {
+            return ['ok' => false, 'error' => 'Esta empresa no tiene configurada la clave de Marangatú (Editar empresa → Portales fiscales).'];
+        }
+
+        $body = array_merge([
+            'usuario' => $empresa['ruc'],
+            'clave'   => $empresa['marangatu_pass'],
+        ], $parametrosExtra);
+
+        $inicio         = microtime(true);
+        $exitoso        = false;
+        $respuestaCruda = null;
+        $resultado      = null;
+        $error          = null;
+
+        try {
+            // Login real + navegación con Chrome headless del lado del
+            // microservicio: puede tardar bastante, sobre todo si Render
+            // (plan free) estaba "dormido".
+            $response = $this->http->request('POST', $this->baseUrl . $endpoint, [
+                'headers' => [
+                    'Content-Type'   => 'application/json',
+                    'X-Internal-Key' => $this->internalKey,
+                ],
+                'json'    => $body,
+                'timeout' => 100,
+            ]);
+
+            $respuestaCruda = (string) $response->getBody();
+            $decodificado   = json_decode($respuestaCruda, true);
+
+            if (is_array($decodificado) && ! empty($decodificado['ok'])) {
+                $exitoso   = true;
+                $resultado = $decodificado['resultado'] ?? null;
+            } else {
+                $error = is_array($decodificado) ? ($decodificado['error'] ?? 'Respuesta inesperada de la API') : 'Respuesta no-JSON de la API';
+            }
+        } catch (Throwable $e) {
+            $error = $e->getMessage();
+            log_message('error', 'MarangatuClient::llamar(' . $tipo . '): ' . $e->getMessage());
+        }
+
+        $duracionMs = (int) round((microtime(true) - $inicio) * 1000);
+
+        model(MarangatuConsulta::class)->insert([
+            'empresa_id'  => (int) $empresa['id'],
+            'tipo'        => $tipo,
+            'parametros'  => $parametrosExtra ? json_encode($parametrosExtra, JSON_UNESCAPED_UNICODE) : null,
+            'exitoso'     => $exitoso ? 1 : 0,
+            'respuesta'   => $respuestaCruda ?? $error,
+            'duracion_ms' => $duracionMs,
+        ]);
+
+        return $exitoso
+            ? ['ok' => true, 'resultado' => $resultado]
+            : ['ok' => false, 'error' => $error ?? 'Error desconocido'];
+    }
+}

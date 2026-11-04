@@ -277,6 +277,14 @@
   .field-checkbox{ display:flex; align-items:center; gap:8px; flex-direction:row !important; }
   .field-checkbox input{ width:16px; height:16px; accent-color:var(--accent); }
 
+  /* Clave de portal fiscal (Marangatú, IPS REI, etc.) — ver/copiar en vez
+     de solo ofuscada: el estudio necesita pegar esa misma clave para
+     entrar al portal, no alcanza con saber que "hay algo" cargado. */
+  .password-reveal{ display:flex; gap:4px; }
+  .password-reveal input{ flex:1; min-width:0; }
+  .password-reveal .icon-btn{ width:38px; height:38px; flex:none; border:1px solid var(--line-strong); }
+  .password-reveal .icon-btn.copied{ color:var(--ok-600); border-color:var(--ok-600); }
+
   /* Medio de generación / Condición de venta (ver scaffold_helper, tipo
      'radio'): las opciones van EN FILA, al lado unas de otras, para
      ganar espacio en vez de un <select> — mismo motivo que llevó a

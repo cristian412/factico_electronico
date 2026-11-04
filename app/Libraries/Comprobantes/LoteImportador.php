@@ -127,6 +127,14 @@ class LoteImportador
 
         $calidad = $this->clasificarCalidad($datos);
 
+        // La IA devuelve tanto los datos del emisor (identificador/razon_social)
+        // como los del cliente facturado (cliente_ruc/cliente_razon_social).
+        // En compras/egresos la contraparte es el emisor (proveedor); en
+        // ventas/ingresos la empresa ES el emisor, así que la contraparte
+        // real es el cliente — mismo criterio que ProcesadorFoto (bot de
+        // Telegram) y CargaComprobantesController::ocr() (carga manual).
+        $esVenta = in_array($lote['tipo_registro'], ['ventas', 'ingresos'], true);
+
         $comprobanteModel = model(Comprobante::class);
         $comprobanteId    = $comprobanteModel->insert([
             'empresa_id'          => (int) $lote['empresa_id'],
@@ -137,8 +145,8 @@ class LoteImportador
             'calidad_lectura'     => $calidad,
             'lote_id'             => $loteId,
             'identificador_tipo'  => 'ruc',
-            'identificador'       => (string) ($datos['identificador'] ?? ''),
-            'razon_social'        => (string) ($datos['razon_social'] ?? ''),
+            'identificador'       => (string) ($esVenta ? ($datos['cliente_ruc'] ?? '') : ($datos['identificador'] ?? '')),
+            'razon_social'        => (string) ($esVenta ? ($datos['cliente_razon_social'] ?? '') : ($datos['razon_social'] ?? '')),
             'fecha_emision'       => ! empty($datos['fecha_emision']) ? ResumenComprobante::aFechaMysql((string) $datos['fecha_emision']) : date('Y-m-d'),
             'periodo'             => $lote['periodo'],
             'timbrado'            => $datos['timbrado'] ?? null,

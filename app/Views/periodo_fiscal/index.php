@@ -12,7 +12,11 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
 <div class="page-head">
   <div>
     <h1><?= esc($titulo) ?></h1>
-    <p><?= esc($empresaActiva['razon_social']) ?></p>
+    <p>
+      <?= esc($empresaActiva['razon_social']) ?>
+      · RUC <?= esc($empresaActiva['ruc'] ?: 'sin cargar') ?><?= $empresaActiva['dv'] ? '-' . esc($empresaActiva['dv']) : '' ?>
+      · <?= $empresaActiva['estado'] === 'activo' ? '<span class="badge badge-ok">Activa</span>' : '<span class="badge badge-neutral">Inactiva</span>' ?>
+    </p>
   </div>
   <div style="display:flex;gap:8px;align-items:center">
     <a href="<?= esc($urlPeriodo($periodoAnterior)) ?>" class="btn btn-ghost" title="Mes anterior">←</a>
@@ -57,27 +61,83 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
   <div class="card-head"><h3>Resumen de IVA del período</h3><span class="tag">solo comprobantes aprobados</span></div>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Libro</th><th class="num">Gravado 10%</th><th class="num">IVA 10%</th><th class="num">Gravado 5%</th><th class="num">IVA 5%</th><th class="num">Exento</th></tr></thead>
+      <thead><tr><th>Libro</th><th class="num">Gravado 10%</th><th class="num">Base Imponible</th><th class="num">IVA 10%</th><th class="num">Gravado 5%</th><th class="num">Base Imponible</th><th class="num">IVA 5%</th><th class="num">Exento</th></tr></thead>
       <tbody>
-        <?php foreach (['compras' => 'Compras', 'ventas' => 'Ventas'] as $libro => $etiqueta): $r = $resumenIva[$libro]; ?>
+        <?php foreach (['ventas' => 'Ventas', 'compras' => 'Compras'] as $libro => $etiqueta): $r = $resumenIva[$libro]; ?>
           <tr>
             <td class="strong"><?= $etiqueta ?></td>
             <td class="num"><?= number_format($r['gravado_10'], 0, ',', '.') ?></td>
+            <td class="num"><?= number_format($r['base_imponible_10'], 0, ',', '.') ?></td>
             <td class="num"><?= number_format($r['iva_10'], 0, ',', '.') ?></td>
             <td class="num"><?= number_format($r['gravado_5'], 0, ',', '.') ?></td>
+            <td class="num"><?= number_format($r['base_imponible_5'], 0, ',', '.') ?></td>
             <td class="num"><?= number_format($r['iva_5'], 0, ',', '.') ?></td>
             <td class="num"><?= number_format($r['exento'], 0, ',', '.') ?></td>
           </tr>
         <?php endforeach; ?>
+        <?php $d = $resumenIva['diferencia']; ?>
+        <tr style="border-top:2px solid var(--line)" title="Ventas menos Compras — positivo es IVA a pagar, negativo es saldo a favor">
+          <td class="strong">Diferencia</td>
+          <td class="num strong"><?= number_format($d['gravado_10'], 0, ',', '.') ?></td>
+          <td class="num strong"><?= number_format($d['base_imponible_10'], 0, ',', '.') ?></td>
+          <td class="num strong"><?= number_format($d['iva_10'], 0, ',', '.') ?></td>
+          <td class="num strong"><?= number_format($d['gravado_5'], 0, ',', '.') ?></td>
+          <td class="num strong"><?= number_format($d['base_imponible_5'], 0, ',', '.') ?></td>
+          <td class="num strong"><?= number_format($d['iva_5'], 0, ',', '.') ?></td>
+          <td class="num strong"><?= number_format($d['exento'], 0, ',', '.') ?></td>
+        </tr>
       </tbody>
     </table>
+  </div>
+  <?php $netoIva = $resumenIva['neto_iva']; ?>
+  <div style="padding:14px 22px 18px">
+    <?php if ($netoIva > 0): ?>
+      <div class="alert alert-error" style="margin:0">
+        <b>IVA a favor del Fisco: Gs. <?= number_format($netoIva, 0, ',', '.') ?></b> — es lo que hay que pagar en la declaración de este período (IVA 10% + IVA 5%, Ventas menos Compras).
+      </div>
+    <?php elseif ($netoIva < 0): ?>
+      <div class="alert alert-success" style="margin:0">
+        <b>IVA a favor del Contribuyente: Gs. <?= number_format(abs($netoIva), 0, ',', '.') ?></b> — saldo a favor para el período (IVA 10% + IVA 5%, Ventas menos Compras).
+      </div>
+    <?php else: ?>
+      <div class="alert" style="margin:0;background:var(--paper-100)">
+        <b>IVA del período: Gs. 0</b> — ni a favor del Fisco ni del Contribuyente.
+      </div>
+    <?php endif; ?>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:20px">
+  <div class="card-head"><h3>Declaración jurada presentada</h3></div>
+  <div style="padding:16px 22px">
+    <?php $ddjjCargada = $declaracionJurada && ! empty($declaracionJurada['archivo']); ?>
+    <?php if ($ddjjCargada): ?>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span class="badge badge-ok">Cargada</span>
+        <span style="color:var(--ink-500);font-size:13px">Subida el <?= esc(date('d/m/Y H:i', strtotime($declaracionJurada['updated_at']))) ?></span>
+        <a href="<?= site_url('documentos/' . $declaracionJurada['id'] . '/archivo') ?>" target="_blank" class="btn btn-ghost btn-sm">Ver PDF</a>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnReemplazarDdjj">Reemplazar</button>
+      </div>
+    <?php else: ?>
+      <p class="hint" style="margin:0">Todavía no se cargó la declaración jurada de IVA que se presentó a la SET para este período.</p>
+    <?php endif; ?>
+    <form id="formDdjj" action="<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/declaracion-jurada') ?>" method="post" enctype="multipart/form-data" style="margin-top:<?= $ddjjCargada ? '12px;display:none' : '12px' ?>">
+      <?= csrf_field() ?>
+      <div class="field" style="max-width:360px">
+        <label for="ddjjArchivo">Archivo PDF</label>
+        <input type="file" id="ddjjArchivo" name="declaracion_jurada" accept="application/pdf" required>
+      </div>
+      <div style="margin-top:10px">
+        <button type="submit" class="btn btn-primary btn-sm">Guardar declaración jurada</button>
+      </div>
+    </form>
   </div>
 </div>
 
 <div class="card" style="margin-bottom:20px">
   <div class="card-head"><h3>Pendientes de verificación</h3><span class="tag"><?= count($pendientes) ?></span></div>
   <?= scaffold_tabla(
-      ['fecha_emision' => 'Fecha', 'razon_social' => 'Contraparte', 'numero_comprobante' => 'Comprobante', 'total_fmt' => 'Total', 'calidad_lectura' => 'Lectura'],
+      ['fecha_emision' => 'Fecha', 'razon_social' => 'Contraparte', 'numero_comprobante' => 'Comprobante', 'gravado_10_fmt' => 'Gravado 10%', 'gravado_5_fmt' => 'Gravado 5%', 'total_fmt' => 'Total', 'calidad_lectura' => 'Lectura'],
       array_map(static fn ($f) => array_merge($f, ['calidad_lectura' => ucfirst((string) $f['calidad_lectura'])]), $pendientes),
       static fn ($f) => site_url('comprobantes/' . $f['id'] . '/editar?lista=pendiente&periodo=' . $periodo),
       true
@@ -87,7 +147,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
 <div class="card" style="margin-bottom:20px" id="tabla-aprobados">
   <div class="card-head"><h3>Aprobados</h3><span class="tag"><?= count($aprobados) ?></span></div>
   <?= scaffold_tabla(
-      ['fecha_emision' => 'Fecha', 'razon_social' => 'Contraparte', 'numero_comprobante' => 'Comprobante', 'total_fmt' => 'Total', 'origen' => 'Origen'],
+      ['fecha_emision' => 'Fecha', 'razon_social' => 'Contraparte', 'numero_comprobante' => 'Comprobante', 'gravado_10_fmt' => 'Gravado 10%', 'gravado_5_fmt' => 'Gravado 5%', 'total_fmt' => 'Total', 'origen' => 'Origen'],
       $aprobados,
       static fn ($f) => site_url('comprobantes/' . $f['id'] . '/editar?lista=aprobado&periodo=' . $periodo),
       true
@@ -170,6 +230,23 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     <div style="background:var(--paper-100);border-radius:999px;height:10px;overflow:hidden;margin:14px 0">
       <div id="pdfProgressBar" style="background:var(--accent);height:100%;width:0%;transition:width .2s ease"></div>
     </div>
+    <style>
+      /* Fase de "subiendo y dividiendo": no hay % real posible (es una
+         sola request al servidor, ver el JS más abajo), así que en vez
+         de dejar la barra clavada en 0% (parece trabada, sobre todo
+         ahora que dividir un PDF de varias páginas puede tardar medio
+         minuto) se anima una franja en movimiento. */
+      #pdfProgressBar.is-indeterminate {
+        width: 100% !important;
+        background-image: linear-gradient(90deg, var(--accent) 0%, var(--accent) 40%, rgba(255,255,255,.6) 50%, var(--accent) 60%, var(--accent) 100%);
+        background-size: 220% 100%;
+        animation: pdfProgressSlide 1.15s linear infinite;
+      }
+      @keyframes pdfProgressSlide {
+        from { background-position: 220% 0; }
+        to   { background-position: -220% 0; }
+      }
+    </style>
     <p class="hint" id="pdfProgressAviso" style="color:var(--ink-400)">No cierres esta ventana hasta que termine.</p>
     <div id="pdfResumenFinal" class="alert alert-success" style="display:none;margin-top:14px"></div>
     <div style="margin-top:16px;display:flex;justify-content:flex-end">
@@ -194,6 +271,30 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     </div>
   </form>
 </dialog>
+
+<?php if ($consultasMarangatu): ?>
+<div class="card" style="margin-top:20px">
+  <details>
+    <summary style="cursor:pointer;font-weight:600">Historial de consultas automáticas a Marangatú (<?= count($consultasMarangatu) ?>)</summary>
+    <table style="width:100%;margin-top:10px">
+      <thead>
+        <tr><th>Fecha</th><th>Tipo</th><th>Parámetros</th><th>Resultado</th><th>Duración</th></tr>
+      </thead>
+      <tbody>
+        <?php foreach ($consultasMarangatu as $c): ?>
+          <tr>
+            <td><?= esc($c['created_at']) ?></td>
+            <td><?= esc($c['tipo']) ?></td>
+            <td><?= esc($c['parametros'] ?? '—') ?></td>
+            <td><?= $c['exitoso'] ? '✅ ok' : '❌ error' ?></td>
+            <td><?= esc($c['duracion_ms']) ?> ms</td>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </details>
+</div>
+<?php endif; ?>
 
 <?= $this->endSection() ?>
 
@@ -251,6 +352,18 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     dialogPdf.showModal();
   });
   document.getElementById('btnAbrirMarangatu').addEventListener('click', () => document.getElementById('dialogMarangatu').showModal());
+
+  // "Reemplazar" en la declaración jurada: el form de subida arranca
+  // oculto cuando ya hay una cargada (no hace falta verlo para solo
+  // mirar/descargar la actual) y se muestra recién si el usuario pide
+  // cambiarla.
+  const btnReemplazarDdjj = document.getElementById('btnReemplazarDdjj');
+  if (btnReemplazarDdjj) {
+    btnReemplazarDdjj.addEventListener('click', () => {
+      document.getElementById('formDdjj').style.display = '';
+      btnReemplazarDdjj.closest('div').style.display = 'none';
+    });
+  }
   document.querySelectorAll('[data-cerrar-dialog]').forEach((btn) => {
     btn.addEventListener('click', () => document.getElementById(btn.dataset.cerrarDialog).close());
   });
@@ -267,13 +380,12 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
 
     pdfFormWrap.style.display = 'none';
     pdfProgressWrap.style.display = '';
-    pdfProgressTexto.textContent = 'Subiendo y dividiendo el PDF...';
-    pdfProgressBar.style.width = '0%';
     pdfProgressAviso.style.display = '';
     pdfResumenFinal.style.display = 'none';
     btnPdfListo.style.display = 'none';
 
     function terminarConError(mensaje) {
+      pdfProgressBar.classList.remove('is-indeterminate');
       pdfProgressTexto.textContent = '❌ ' + mensaje;
       pdfProgressAviso.style.display = 'none';
       btnPdfListo.style.display = '';
@@ -288,12 +400,46 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     // Por eso se trackea en esta variable, no en el DOM.
     let csrfActual = csrfInputGlobal ? csrfInputGlobal.value : '';
 
-    fetch(formPdf.action, {
-      method: 'POST',
-      headers: { 'X-Requested-With': 'XMLHttpRequest' },
-      body: datos,
-    })
-      .then((r) => r.json())
+    // "Subiendo PDF..." y "Separando PDF..." son la MISMA request al
+    // servidor (subirPdf() sube el archivo y lo divide en una sola
+    // llamada) — pero con XMLHttpRequest el navegador sí nos avisa
+    // cuándo terminaron de viajar los bytes del archivo (xhr.upload
+    // 'load'), que es el momento real en que termina "subir" y arranca
+    // "separar" del lado del servidor. Con fetch() no hay ese evento.
+    pdfProgressTexto.textContent = 'Subiendo PDF...';
+    pdfProgressBar.classList.add('is-indeterminate');
+
+    const subidaPdf = new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', formPdf.action);
+      xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+
+      xhr.upload.addEventListener('progress', (ev) => {
+        if (ev.lengthComputable) {
+          pdfProgressBar.classList.remove('is-indeterminate');
+          pdfProgressBar.style.width = Math.round((ev.loaded / ev.total) * 100) + '%';
+          pdfProgressTexto.textContent = `Subiendo PDF... ${Math.round((ev.loaded / ev.total) * 100)}%`;
+        }
+      });
+      xhr.upload.addEventListener('load', () => {
+        // el archivo ya viajó entero; lo que sigue (guardarlo + partirlo
+        // en imágenes) es trabajo del servidor, sin % posible de saber.
+        pdfProgressTexto.textContent = 'Separando PDF...';
+        pdfProgressBar.classList.add('is-indeterminate');
+      });
+      xhr.addEventListener('load', () => {
+        try {
+          resolve(JSON.parse(xhr.responseText));
+        } catch (err) {
+          reject(err);
+        }
+      });
+      xhr.addEventListener('error', () => reject(new Error('network')));
+
+      xhr.send(datos);
+    });
+
+    subidaPdf
       .then(async (res) => {
         if (res.csrf_token) csrfActual = res.csrf_token;
 
@@ -302,12 +448,16 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
           return;
         }
 
+        pdfProgressBar.classList.remove('is-indeterminate');
+        pdfProgressTexto.textContent = 'Procesando PDF...';
+        pdfProgressBar.style.width = '0%';
+
         const total = res.total_paginas;
         const resumen = { buena: 0, mediocre: 0, mala: 0, error: 0 };
 
         for (let i = 0; i < res.paginas.length; i++) {
           const pagina = res.paginas[i];
-          pdfProgressTexto.textContent = `Procesando comprobante ${i + 1} de ${total}... (IA leyendo la imagen)`;
+          pdfProgressTexto.textContent = `Procesando ${i + 1} de ${total}`;
           pdfProgressBar.style.width = Math.round((i / total) * 100) + '%';
 
           try {
@@ -333,7 +483,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
           pdfProgressBar.style.width = Math.round(((i + 1) / total) * 100) + '%';
         }
 
-        pdfProgressTexto.textContent = '✅ Listo';
+        pdfProgressTexto.textContent = 'Resultados';
         pdfProgressAviso.style.display = 'none';
         pdfResumenFinal.style.display = '';
         pdfResumenFinal.textContent = `${total} comprobante(s) procesado(s): ${resumen.buena} buena lectura, ${resumen.mediocre} mediocre, ${resumen.mala} mala` + (resumen.error ? `, ${resumen.error} con error` : '') + '.';

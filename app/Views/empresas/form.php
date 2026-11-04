@@ -95,6 +95,15 @@ $imagenSidebarUrl = $esNueva ? null : empresa_imagen_sidebar_url($valores);
           <input type="checkbox" id="campo_irp_rsp_afecto" name="irp_rsp_afecto" value="1" <?= $vc('irp_rsp_afecto') ?>>
           <label for="campo_irp_rsp_afecto" style="margin:0">IRP — Responsabilidad</label>
         </div>
+        <div class="field">
+          <label for="campo_regimen_renta">Régimen de renta (IRE)</label>
+          <select id="campo_regimen_renta" name="regimen_renta">
+            <option value="ninguno" <?= $v('regimen_renta', 'ninguno') === 'ninguno' ? 'selected' : '' ?>>Ninguno</option>
+            <option value="ire_general" <?= $v('regimen_renta') === 'ire_general' ? 'selected' : '' ?>>IRE General</option>
+            <option value="ire_simple" <?= $v('regimen_renta') === 'ire_simple' ? 'selected' : '' ?>>IRE SIMPLE</option>
+            <option value="ire_resimple" <?= $v('regimen_renta') === 'ire_resimple' ? 'selected' : '' ?>>IRE RESIMPLE</option>
+          </select>
+        </div>
         <div class="field span-2"><p class="hint">Estos datos determinan qué vencimientos calcula el dashboard del estudio para esta empresa.</p></div>
         <?php if (! $esNueva) : ?>
           <div class="field span-2"><p class="hint">Los valores por defecto de "Cargar comprobante" (Afecta IVA/IRE/IRP, forma de pago, cuentas de imputación) y los timbrados de venta se configuran en <a href="<?= site_url('empresas/' . $valores['id'] . '/configuracion-contable') ?>" style="color:var(--ink-700)">Configuración de carga de comprobantes</a>.</p></div>
@@ -103,14 +112,54 @@ $imagenSidebarUrl = $esNueva ? null : empresa_imagen_sidebar_url($valores);
     </div>
 
     <div class="tab-panel" id="t3">
+      <?php
+        // Value real (ya descifrado por Empresa::descifrarCredenciales al
+        // cargar $valores) — a diferencia del resto del form, acá SÍ se
+        // manda el valor al input: el estudio necesita poder copiar la
+        // clave tal cual para pegarla en el portal de la SET, no alcanza
+        // con saber que "hay algo" cargado (pedido explícito).
+        $portales = [
+          'marangatu_pass' => 'Clave Marangatú',
+          'ips_rei_pass'   => 'Clave IPS REI',
+          'siara_pass'     => 'Clave SIARA',
+          'hechauka_pass'  => 'Clave Hechauka',
+          'mt_reop_pass'   => 'Clave MT REOP',
+          'seprelad_pass'  => 'Clave SEPRELAD',
+        ];
+      ?>
       <div class="field-grid">
-        <div class="field"><label for="campo_marangatu_pass">Clave Marangatú</label><input type="password" id="campo_marangatu_pass" name="marangatu_pass" placeholder="<?= $esNueva ? '' : '•••••••• (sin cambios)' ?>"></div>
-        <div class="field"><label for="campo_ips_rei_pass">Clave IPS REI</label><input type="password" id="campo_ips_rei_pass" name="ips_rei_pass" placeholder="<?= $esNueva ? '' : '•••••••• (sin cambios)' ?>"></div>
-        <div class="field"><label for="campo_siara_pass">Clave SIARA</label><input type="password" id="campo_siara_pass" name="siara_pass" placeholder="<?= $esNueva ? '' : '•••••••• (sin cambios)' ?>"></div>
-        <div class="field"><label for="campo_hechauka_pass">Clave Hechauka</label><input type="password" id="campo_hechauka_pass" name="hechauka_pass" placeholder="<?= $esNueva ? '' : '•••••••• (sin cambios)' ?>"></div>
-        <div class="field"><label for="campo_mt_reop_pass">Clave MT REOP</label><input type="password" id="campo_mt_reop_pass" name="mt_reop_pass" placeholder="<?= $esNueva ? '' : '•••••••• (sin cambios)' ?>"></div>
-        <div class="field"><label for="campo_seprelad_pass">Clave SEPRELAD</label><input type="password" id="campo_seprelad_pass" name="seprelad_pass" placeholder="<?= $esNueva ? '' : '•••••••• (sin cambios)' ?>"></div>
-        <div class="field span-2"><p class="hint">Los accesos se guardan cifrados. Dejar una clave en blanco al editar conserva la actual.</p></div>
+        <?php foreach ($portales as $campo => $label): $idCampo = 'campo_' . $campo; ?>
+          <div class="field">
+            <label for="<?= $idCampo ?>"><?= esc($label) ?></label>
+            <div class="password-reveal">
+              <input type="password" id="<?= $idCampo ?>" name="<?= $campo ?>" value="<?= esc($valores[$campo] ?? '') ?>" placeholder="<?= $esNueva ? '' : 'Sin cargar' ?>" autocomplete="off">
+              <?php if (! $esNueva && ! empty($valores[$campo])): ?>
+                <button type="button" class="icon-btn" title="Mostrar" aria-pressed="false" onclick="factico.togglePassword('<?= $idCampo ?>', this)">
+                  <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 10s3-6 8-6 8 6 8 6-3 6-8 6-8-6-8-6Z"/><circle cx="10" cy="10" r="2.3"/></svg>
+                </button>
+                <button type="button" class="icon-btn" title="Copiar" onclick="factico.copyPassword('<?= $idCampo ?>', this)">
+                  <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M4.5 13.5H4a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 4 2.5h8A1.5 1.5 0 0 1 13.5 4v.5"/></svg>
+                </button>
+              <?php endif; ?>
+            </div>
+          </div>
+        <?php endforeach; ?>
+        <div class="field span-2"><p class="hint">Los accesos se guardan cifrados. Usá el ícono del ojo para ver la clave y el de copiar para pegarla directo en el portal. Dejar una clave en blanco al editar conserva la actual.</p></div>
+        <div class="field field-checkbox">
+          <input type="checkbox" id="campo_marangatu_imputacion_automatica" name="marangatu_imputacion_automatica" value="1" <?= $vc('marangatu_imputacion_automatica') ?>>
+          <label for="campo_marangatu_imputacion_automatica" style="margin:0">Imputar comprobantes de Marangatú automáticamente (bot mensual)</label>
+        </div>
+        <div class="field">
+          <label for="campo_marangatu_obligacion_imputacion">Obligación destino al imputar</label>
+          <select id="campo_marangatu_obligacion_imputacion" name="marangatu_obligacion_imputacion">
+            <option value="">Sin definir</option>
+            <option value="iva_general" <?= $v('marangatu_obligacion_imputacion') === 'iva_general' ? 'selected' : '' ?>>IVA General</option>
+            <option value="irp_rsp" <?= $v('marangatu_obligacion_imputacion') === 'irp_rsp' ? 'selected' : '' ?>>IRP - RSP</option>
+            <option value="ire" <?= $v('marangatu_obligacion_imputacion') === 'ire' ? 'selected' : '' ?>>IRE</option>
+            <option value="no_imputar" <?= $v('marangatu_obligacion_imputacion') === 'no_imputar' ? 'selected' : '' ?>>No Imputar</option>
+          </select>
+        </div>
+        <div class="field span-2"><p class="hint">Cada inicio de mes (día 5), si está activo, el bot entra a Marangatú, imputa los comprobantes virtuales/electrónicos de Compras y Ventas del período recién cerrado como "Imputar todo" hacia la obligación elegida, y además descarga el detalle para traerlo a Comprobantes. Dejar "Sin definir" equivale a no procesar esta empresa, aunque el check esté activo.</p></div>
       </div>
     </div>
 
@@ -243,4 +292,51 @@ $imagenSidebarUrl = $esNueva ? null : empresa_imagen_sidebar_url($valores);
 
 <?= $this->section('scripts') ?>
 <script>factico.wireFondoSidebarUpload('imagenSidebarFile');</script>
+<script>
+(function () {
+  const campoRuc    = document.getElementById('campo_ruc');
+  const campoDv     = document.getElementById('campo_dv');
+  const campoIvaVto = document.getElementById('campo_iva_vto');
+
+  if (! campoRuc) return;
+
+  // Mismo algoritmo real de la SET (módulo 11, básico 9) que ya usa
+  // "Cargar comprobante" — ver su comentario para la explicación completa
+  // y los RUC reales contra los que se verificó.
+  function calcularDvRuc(numero) {
+    let total = 0;
+    let mult  = 2;
+    for (let i = numero.length - 1; i >= 0; i--) {
+      total += parseInt(numero[i], 10) * mult;
+      mult = mult === 9 ? 2 : mult + 1;
+    }
+    const dv = 11 - (total % 11);
+
+    return dv >= 10 ? 0 : dv;
+  }
+
+  // Calendario perpetuo de vencimiento de IVA (pedido explícito, imagen
+  // de la SET/Marangatú): el día depende solo del ÚLTIMO dígito del RUC
+  // (sin el DV) — 0→7, 1→9, 2→11 ... 9→25, siempre +2 días por dígito.
+  function calcularDiaVencimientoIva(numero) {
+    const ultimoDigito = parseInt(numero[numero.length - 1], 10);
+
+    return 7 + (ultimoDigito * 2);
+  }
+
+  campoRuc.addEventListener('blur', () => {
+    const ruc = campoRuc.value.trim();
+    if (! /^\d+$/.test(ruc)) return;
+
+    // Solo completa lo que esté vacío — si ya hay un DV o un día
+    // cargados (a mano, o de una carga anterior), no se pisan.
+    if (campoDv && ! campoDv.value.trim()) {
+      campoDv.value = calcularDvRuc(ruc);
+    }
+    if (campoIvaVto && ! campoIvaVto.value.trim()) {
+      campoIvaVto.value = calcularDiaVencimientoIva(ruc);
+    }
+  });
+})();
+</script>
 <?= $this->endSection() ?>

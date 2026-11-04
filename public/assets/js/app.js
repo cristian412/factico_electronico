@@ -506,3 +506,57 @@
   factico.updateGradientPreview();
   factico.updateSidebarPreview();
 })();
+
+/* ---------- claves de portales fiscales: mostrar/copiar ---------- */
+(function () {
+  window.factico = window.factico || {};
+
+  window.factico.togglePassword = function (inputId, btnEl) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    const oculto = input.type === 'password';
+    input.type = oculto ? 'text' : 'password';
+    btnEl.setAttribute('aria-pressed', oculto ? 'true' : 'false');
+    btnEl.title = oculto ? 'Ocultar' : 'Mostrar';
+  };
+
+  function marcarCopiado(btnEl) {
+    const original = btnEl.innerHTML;
+    btnEl.classList.add('copied');
+    btnEl.innerHTML = '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 10.5l4 4 8-9"/></svg>';
+    setTimeout(function () {
+      btnEl.classList.remove('copied');
+      btnEl.innerHTML = original;
+    }, 1200);
+  }
+
+  // navigator.clipboard.writeText puede fallar (permiso denegado, contexto
+  // no seguro, navegador viejo) — ahí cae a la forma vieja de seleccionar
+  // el input y document.execCommand('copy'), que casi siempre funciona
+  // porque corre dentro del mismo click del usuario.
+  function copiarConFallback(input) {
+    const tipoOriginal = input.type;
+    input.type = 'text';
+    input.focus();
+    input.select();
+    input.setSelectionRange(0, input.value.length);
+    const ok = document.execCommand('copy');
+    input.type = tipoOriginal;
+    return ok;
+  }
+
+  window.factico.copyPassword = function (inputId, btnEl) {
+    const input = document.getElementById(inputId);
+    if (!input || !input.value) return;
+
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(input.value).then(function () {
+        marcarCopiado(btnEl);
+      }, function () {
+        if (copiarConFallback(input)) marcarCopiado(btnEl);
+      });
+    } else if (copiarConFallback(input)) {
+      marcarCopiado(btnEl);
+    }
+  };
+})();

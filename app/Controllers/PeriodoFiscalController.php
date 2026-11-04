@@ -6,7 +6,10 @@ use App\Libraries\Comprobantes\ExportadorRegistroSet;
 use App\Libraries\Comprobantes\ImportadorMarangatu;
 use App\Libraries\Comprobantes\LoteImportador;
 use App\Models\Comprobante;
+use App\Models\Documento;
 use App\Models\Empresa;
+use App\Models\MarangatuConsulta;
+use App\Models\TipoDocumento;
 use CodeIgniter\Exceptions\PageNotFoundException;
 
 /**
@@ -31,7 +34,9 @@ class PeriodoFiscalController extends BaseController
 
         $pendientes = $aprobados = $rechazados = [];
         foreach ($comprobantes as $fila) {
-            $fila['total_fmt'] = number_format((float) $fila['total'], 0, ',', '.') . ' Gs.';
+            $fila['total_fmt']      = number_format((float) $fila['total'], 0, ',', '.') . ' Gs.';
+            $fila['gravado_10_fmt'] = number_format((float) $fila['gravado_10'], 0, ',', '.');
+            $fila['gravado_5_fmt']  = number_format((float) $fila['gravado_5'], 0, ',', '.');
             match ($fila['estado_verificacion']) {
                 'pendiente' => $pendientes[] = $fila,
                 'aprobado'  => $aprobados[]  = $fila,
@@ -51,6 +56,11 @@ class PeriodoFiscalController extends BaseController
             'resumen'       => $this->resumenGeneral($comprobantes, $pendientes, $aprobados, $rechazados),
             'resumenIva'    => $this->resumenIva($aprobados),
             'verificado'    => (bool) $this->request->getGet('verificado'),
+            'declaracionJurada' => $this->declaracionJuradaDelPeriodo((int) $empresaId, $periodo),
+            'consultasMarangatu' => model(MarangatuConsulta::class)
+                ->where('empresa_id', $empresaId)
+                ->orderBy('id', 'DESC')
+                ->findAll(10),
             // el botón de descarga del Registro SET se habilita recién
             // cuando no queda nada pendiente de verificar en el período
             // (pedido explícito, 2026-09-18) — ExportadorRegistroSet
@@ -119,7 +129,12 @@ class PeriodoFiscalController extends BaseController
         } catch (\Throwable $e) {
             log_message('error', 'PeriodoFiscalController::procesarPagina() ' . $e->getMessage());
 
-            return $this->response->setStatusCode(500)->setJSON(['ok' => false, 'error' => $e->getMessage()]);
+            // Mismo motivo que en la respuesta OK: el token ya se
+            // regeneró para esta request aunque haya fallado — sin esto,
+            // la página que falla corta el token y TODAS las páginas
+            // siguientes del lote revientan en cascada con "acción no
+            // permitida", aunque cada una individualmente fuera válida.
+            return $this->response->setStatusCode(500)->setJSON(['ok' => false, 'error' => $e->getMessage(), 'csrf_token' => csrf_hash()]);
         }
 
         // mismo motivo que en subirPdf(): el token se regeneró en esta
@@ -177,6 +192,89 @@ class PeriodoFiscalController extends BaseController
     }
 
     /**
+     * Sube (o reemplaza) el PDF de la declaración jurada de IVA que ya se
+     * presentó ante la SET para este período — no la genera el sistema,
+     * es prueba de lo que el contribuyente efectivamente presentó. Se
+     * guarda como un Documento más (tipo "Declaración Jurada IVA"),
+     * reusando el mismo almacenamiento que DocumentosController — así
+     * el período fiscal es un atajo para cargarla sin salir del hub,
+     * pero sigue apareciendo en el listado general de Documentos.
+     */
+    public function subirDeclaracionJurada($empresaId, $periodo)
+    {
+        $this->empresaOFalla($empresaId);
+        $archivo = $this->request->getFile('declaracion_jurada');
+
+        if (! $archivo || ! $archivo->isValid() || $archivo->getClientExtension() !== 'pdf') {
+            return redirect()->to(site_url('empresas/' . $empresaId . '/periodo/' . $periodo))
+                ->with('error', 'Subí la declaración jurada en PDF.');
+        }
+
+        $tipoId = $this->tipoDeclaracionJuradaId();
+
+        if (! $tipoId) {
+            return redirect()->to(site_url('empresas/' . $empresaId . '/periodo/' . $periodo))
+                ->with('error', 'Falta el catálogo de tipos de documento — corré el seeder TiposDocumentoSeeder.');
+        }
+
+        $modelo     = model(Documento::class);
+        $existente  = $this->declaracionJuradaDelPeriodo((int) $empresaId, $periodo);
+        $datosFijos = [
+            'empresa_id'        => (int) $empresaId,
+            'tipo_documento_id' => $tipoId,
+            'periodo'           => $periodo,
+            'usuario_id'        => session()->get('usuario_id'),
+        ];
+
+        $id = $existente ? (int) $existente['id'] : $modelo->insert($datosFijos, true);
+        if ($existente) {
+            $modelo->update($id, $datosFijos);
+        }
+
+        $contadorId = session()->get('contador_id');
+        $carpeta    = WRITEPATH . 'uploads/documentos/' . $contadorId;
+        if (! is_dir($carpeta)) {
+            mkdir($carpeta, 0755, true);
+        }
+        $archivo->move($carpeta, $id . '.pdf', true);
+        $modelo->skipValidation(true)->update($id, ['archivo' => $id . '.pdf']);
+
+        return redirect()->to(site_url('empresas/' . $empresaId . '/periodo/' . $periodo))
+            ->with('success', 'Declaración jurada guardada.');
+    }
+
+    private function declaracionJuradaDelPeriodo(int $empresaId, string $periodo): ?array
+    {
+        $tipoId = $this->tipoDeclaracionJuradaId();
+
+        if (! $tipoId) {
+            return null;
+        }
+
+        return model(Documento::class)
+            ->where('empresa_id', $empresaId)
+            ->where('periodo', $periodo)
+            ->where('tipo_documento_id', $tipoId)
+            ->first();
+    }
+
+    private function tipoDeclaracionJuradaId(): int
+    {
+        $tipo = model(TipoDocumento::class)->where('nombre', 'Declaración Jurada IVA')->first();
+
+        return (int) ($tipo['id'] ?? 0);
+    }
+
+    /** Período "AAAA-MM" -> [primer día, último día] en formato DD/MM/YYYY (lo que pide Marangatú, máx. 1 mes de rango). */
+    private function rangoDelPeriodo(string $periodo): array
+    {
+        $primerDia = \DateTimeImmutable::createFromFormat('Y-m-d', $periodo . '-01') ?: new \DateTimeImmutable('first day of this month');
+        $ultimoDia = $primerDia->modify('last day of this month');
+
+        return [$primerDia->format('d/m/Y'), $ultimoDia->format('d/m/Y')];
+    }
+
+    /**
      * Descarga el .zip del Registro SET (ver docblock de
      * ExportadorRegistroSet). El botón ya viene deshabilitado en la
      * vista mientras haya pendientes, pero el chequeo se repite acá
@@ -228,8 +326,8 @@ class PeriodoFiscalController extends BaseController
     private function resumenIva(array $aprobados): array
     {
         $resumen = [
-            'compras' => ['gravado_10' => 0, 'iva_10' => 0, 'gravado_5' => 0, 'iva_5' => 0, 'exento' => 0],
-            'ventas'  => ['gravado_10' => 0, 'iva_10' => 0, 'gravado_5' => 0, 'iva_5' => 0, 'exento' => 0],
+            'compras' => ['gravado_10' => 0, 'base_imponible_10' => 0, 'iva_10' => 0, 'gravado_5' => 0, 'base_imponible_5' => 0, 'iva_5' => 0, 'exento' => 0],
+            'ventas'  => ['gravado_10' => 0, 'base_imponible_10' => 0, 'iva_10' => 0, 'gravado_5' => 0, 'base_imponible_5' => 0, 'iva_5' => 0, 'exento' => 0],
         ];
 
         foreach ($aprobados as $fila) {
@@ -240,13 +338,34 @@ class PeriodoFiscalController extends BaseController
 
             $g10 = (int) $fila['gravado_10'];
             $g5  = (int) $fila['gravado_5'];
+            $i10 = $g10 > 0 ? (int) round($g10 / 11) : 0;
+            $i5  = $g5 > 0 ? (int) round($g5 / 21) : 0;
 
-            $resumen[$libro]['gravado_10'] += $g10;
-            $resumen[$libro]['iva_10']     += $g10 > 0 ? (int) round($g10 / 11) : 0;
-            $resumen[$libro]['gravado_5']  += $g5;
-            $resumen[$libro]['iva_5']      += $g5 > 0 ? (int) round($g5 / 21) : 0;
-            $resumen[$libro]['exento']     += (int) $fila['exento'];
+            $resumen[$libro]['gravado_10']        += $g10;
+            // "Gravado 10%"/"Gravado 5%" son los montos totales gravados
+            // (incluyen el IVA) — la base imponible es ese monto sin el IVA.
+            $resumen[$libro]['base_imponible_10'] += $g10 - $i10;
+            $resumen[$libro]['iva_10']            += $i10;
+            $resumen[$libro]['gravado_5']         += $g5;
+            $resumen[$libro]['base_imponible_5']  += $g5 - $i5;
+            $resumen[$libro]['iva_5']             += $i5;
+            $resumen[$libro]['exento']            += (int) $fila['exento'];
         }
+
+        // Débito fiscal (ventas) menos crédito fiscal (compras) — lo que
+        // se termina liquidando a la SET, columna por columna (positivo
+        // = IVA a pagar; negativo = saldo a favor).
+        $resumen['diferencia'] = [];
+        foreach ($resumen['compras'] as $columna => $valorCompras) {
+            $resumen['diferencia'][$columna] = $resumen['ventas'][$columna] - $valorCompras;
+        }
+
+        // La liquidación real de IVA (a quién le queda debiendo el
+        // período) sale solo de las columnas de IVA (10% + 5%) — "Gravado"
+        // es la base imponible, no el impuesto, y "Exento" no genera
+        // crédito/débito fiscal. Positivo = el contribuyente le debe ese
+        // monto al Fisco; negativo = saldo a favor del contribuyente.
+        $resumen['neto_iva'] = $resumen['diferencia']['iva_10'] + $resumen['diferencia']['iva_5'];
 
         return $resumen;
     }

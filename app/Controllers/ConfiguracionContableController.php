@@ -230,6 +230,23 @@ class ConfiguracionContableController extends BaseController
             return redirect()->to(site_url("empresas/{$empresaId}/configuracion-contable"))->with('error', 'Esa cuenta no pertenece a esta empresa.');
         }
 
+        // La cuenta de inversión NO vive en ConfiguracionContable (esa
+        // tabla es de columnas fijas, ver el modelo) sino en
+        // empresas.default_cuenta_inversion_id — mismo campo que ya lee
+        // CargaComprobantesController para precargar "Cuenta de
+        // inversión" en un comprobante nuevo, acá solo se le da una UI
+        // para setearlo (pedido explícito, 2026-09-21; antes se había
+        // sacado de esta pantalla por "no se usa", pero sí se usa como
+        // precarga — la cuenta puntual del comprobante siempre puede
+        // pisarlo, como el resto de los defaults de esta card).
+        $cuentaInversionId = $this->request->getPost('default_cuenta_inversion_id') ?: null;
+
+        if ($cuentaInversionId !== null && ! model(CuentaContable::class)->where('empresa_id', $empresaId)->find($cuentaInversionId)) {
+            return redirect()->to(site_url("empresas/{$empresaId}/configuracion-contable"))->with('error', 'Esa cuenta no pertenece a esta empresa.');
+        }
+
+        model(Empresa::class)->update($empresaId, ['default_cuenta_inversion_id' => $cuentaInversionId ? (int) $cuentaInversionId : null]);
+
         return redirect()->to(site_url("empresas/{$empresaId}/configuracion-contable"))->with('success', 'Configuración de Compras guardada.');
     }
 

@@ -27,7 +27,7 @@ abstract class BaseController extends Controller
 
     // protected $session;
 
-    protected $helpers = ['url', 'form', 'scaffold', 'branding', 'texto'];
+    protected $helpers = ['url', 'form', 'scaffold', 'branding', 'texto', 'marangatu'];
 
     /**
      * @return void

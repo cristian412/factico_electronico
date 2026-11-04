@@ -63,7 +63,7 @@
                 <span class="badge badge-warn">en <?= $v['dias'] ?> días</span>
               <?php endif; ?>
             </td>
-            <td><a href="<?= site_url('empresas/' . $v['empresa']['id'] . '/editar') ?>" style="font-size:12px;font-weight:600;color:var(--ink-500);text-decoration:none">Ver →</a></td>
+            <td><a href="<?= site_url('empresas/' . $v['empresa']['id']) ?>" style="font-size:12px;font-weight:600;color:var(--ink-500);text-decoration:none">Ver →</a></td>
           </tr>
         <?php endforeach; ?>
         </tbody>
@@ -78,7 +78,7 @@
         <div class="empty-note"><b>Todavía no cargaste ninguna empresa</b>Creá la primera para empezar a trabajar.</div>
       <?php endif; ?>
       <?php foreach (array_slice($empresas, 0, 6) as $e): $logoUrl = empresa_logo_url($e); $color = empresa_badge_css($e); ?>
-        <a class="empresa-list-row" href="<?= site_url('empresas/' . $e['id'] . '/editar') ?>">
+        <a class="empresa-list-row" href="<?= site_url('empresas/' . $e['id']) ?>">
           <div class="mono-badge" style="width:34px;height:34px;font-size:13px;<?= $logoUrl ? 'background-image:url(' . esc($logoUrl, 'attr') . ')' : 'background:' . esc($color, 'attr') ?>">
             <?= $logoUrl ? '' : esc(empresa_iniciales($e['razon_social'])) ?>
           </div>
@@ -93,5 +93,35 @@
     </div>
   </div>
 </div>
+
+<?php if ($timbradosPorVencer): ?>
+<div class="card" style="margin-top:20px">
+  <div class="card-head"><h3>Timbrados por vencer</h3><span class="tag">Marangatú · 60 días</span></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Empresa</th><th>Timbrado</th><th>Vence</th><th>Estado</th><th></th></tr></thead>
+      <tbody>
+      <?php foreach ($timbradosPorVencer as $tv): ?>
+        <tr>
+          <td class="strong"><?= esc($tv['empresa']['razon_social']) ?></td>
+          <td class="num"><?= esc($tv['timbrado']['timbrado']) ?></td>
+          <td class="num"><?= esc($tv['fecha']->format('d/m/Y')) ?></td>
+          <td>
+            <?php if ($tv['dias'] < 0): ?>
+              <span class="badge badge-danger">vencido hace <?= abs($tv['dias']) ?> día<?= abs($tv['dias']) === 1 ? '' : 's' ?></span>
+            <?php elseif ($tv['dias'] <= 15): ?>
+              <span class="badge badge-danger"><?= $tv['dias'] === 0 ? 'vence hoy' : 'en ' . $tv['dias'] . ' día' . ($tv['dias'] === 1 ? '' : 's') ?></span>
+            <?php else: ?>
+              <span class="badge badge-warn">en <?= $tv['dias'] ?> días</span>
+            <?php endif; ?>
+          </td>
+          <td><a href="<?= site_url('empresas/' . $tv['empresa']['id']) ?>" style="font-size:12px;font-weight:600;color:var(--ink-500);text-decoration:none">Ver →</a></td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+</div>
+<?php endif; ?>
 
 <?= $this->endSection() ?>

@@ -21,6 +21,7 @@ $routes->group('empresas', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'EmpresasController::index');
     $routes->get('nuevo', 'EmpresasController::nuevo');
     $routes->post('/', 'EmpresasController::crear');
+    $routes->get('(:num)', 'EmpresasController::panel/$1');
     $routes->get('(:num)/editar', 'EmpresasController::editar/$1');
     $routes->post('(:num)', 'EmpresasController::actualizar/$1');
     $routes->post('(:num)/eliminar', 'EmpresasController::eliminar/$1');
@@ -83,6 +84,11 @@ $routes->group('empresas/(:num)/timbrados', ['filter' => 'auth'], static functio
     $routes->post('(:num)/eliminar', 'EmpresaTimbradosController::eliminar/$1/$2');
 });
 
+$routes->group('empresas/(:num)/marangatu', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'EmpresaMarangatuController::index/$1');
+    $routes->get('(:num)', 'EmpresaMarangatuController::ver/$1/$2');
+});
+
 $routes->group('empresas/(:num)/configuracion-contable', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'ConfiguracionContableController::index/$1');
     $routes->post('venta', 'ConfiguracionContableController::guardarVenta/$1');
@@ -96,6 +102,9 @@ $routes->group('empresas/(:num)', ['filter' => 'auth'], static function ($routes
     $routes->get('libro-mayor', 'LibrosContablesController::mayor/$1');
     $routes->get('balance', 'LibrosContablesController::balance/$1');
     $routes->get('resultados', 'LibrosContablesController::resultados/$1');
+    $routes->post('consultar-marangatu/iniciar', 'EmpresasController::consultarMarangatuIniciar/$1');
+    $routes->get('consultar-marangatu/estado/(:segment)', 'EmpresasController::consultarMarangatuEstado/$1/$2');
+    $routes->get('consultar-marangatu/resultado/(:segment)', 'EmpresasController::consultarMarangatuResultado/$1/$2');
 });
 
 $routes->group('empresas/(:num)/periodo/(:segment)', ['filter' => 'auth'], static function ($routes) {
@@ -103,6 +112,7 @@ $routes->group('empresas/(:num)/periodo/(:segment)', ['filter' => 'auth'], stati
     $routes->post('pdf', 'PeriodoFiscalController::subirPdf/$1/$2');
     $routes->post('lote/(:num)/pagina/(:num)', 'PeriodoFiscalController::procesarPagina/$1/$2/$3/$4');
     $routes->post('marangatu', 'PeriodoFiscalController::importarMarangatu/$1/$2');
+    $routes->post('declaracion-jurada', 'PeriodoFiscalController::subirDeclaracionJurada/$1/$2');
     $routes->get('registro-set', 'PeriodoFiscalController::descargarRegistroSet/$1/$2');
 });
 

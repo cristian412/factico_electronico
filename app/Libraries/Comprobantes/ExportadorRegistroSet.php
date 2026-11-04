@@ -125,6 +125,28 @@ class ExportadorRegistroSet
             ->orderBy('fecha_emision')
             ->findAll();
 
+        // Marangatú rechaza el archivo entero si la fecha de emisión de
+        // CUALQUIER línea no cae dentro del mes del período informado
+        // ("La fecha de emisión del comprobante no corresponde al
+        // periodo informado") — bug real reportado, causa: un comprobante
+        // con `periodo` y `fecha_emision` inconsistentes entre sí (ej.
+        // cargado en el lote de agosto pero con fecha real de
+        // septiembre). Mejor frenar ACÁ, antes de generar un archivo que
+        // la SET va a rechazar igual, y decir exactamente cuál corregir.
+        $inconsistentes = [];
+        foreach ($comprobantes as $c) {
+            if (substr((string) $c['fecha_emision'], 0, 7) !== $periodo) {
+                $inconsistentes[] = "{$c['razon_social']} (comprobante {$c['numero_comprobante']}, fecha {$c['fecha_emision']})";
+            }
+        }
+
+        if ($inconsistentes) {
+            throw new \RuntimeException(
+                'Estos comprobantes tienen la fecha de emisión fuera del mes del período — corregilos antes de descargar el Registro SET (Marangatú rechaza el archivo entero si alguno no coincide): '
+                . implode('; ', $inconsistentes)
+            );
+        }
+
         $nombresTipoComprobante = model(TipoComprobante::class)->paraSelect();
 
         $lineas = [];
@@ -139,10 +161,17 @@ class ExportadorRegistroSet
     {
         $nombreTipoComprobante = strtoupper((string) ($nombresTipoComprobante[$c['tipo_comprobante_id']] ?? ''));
 
+        // Marangatú espera el RUC pelado, sin el "-DV" (que sí usa el
+        // resto del sistema, ver ConsultaContraparte) — con el guión
+        // adentro, su importador tira "For input string" al tratar de
+        // parsearlo como número. explode()[0] también es inofensivo
+        // para una Cédula sin guión: devuelve el string entero tal cual.
+        $rucSinDv = explode('-', (string) $c['identificador'], 2)[0];
+
         $campos = [
             self::TIPO_REGISTRO[$c['tipo_registro']] ?? '',
             self::IDENTIFICADOR_TIPO[$c['identificador_tipo']] ?? '',
-            $c['identificador'],
+            $rucSinDv,
             $c['razon_social'],
             self::TIPO_COMPROBANTE[$nombreTipoComprobante] ?? '',
             date('d/m/Y', strtotime((string) $c['fecha_emision'])),

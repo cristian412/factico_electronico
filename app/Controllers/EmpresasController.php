@@ -65,6 +65,18 @@ class EmpresasController extends CrudController
             'iva_vto'        => ['label' => 'Día de vencimiento IVA', 'tipo' => 'number', 'reglas' => 'permit_empty|is_natural|less_than_equal_to[31]'],
             'irp_afecto'     => ['label' => 'Afecto a IRP', 'tipo' => 'checkbox'],
             'irp_rsp_afecto' => ['label' => 'IRP - Responsabilidad', 'tipo' => 'checkbox'],
+            'regimen_renta'  => [
+                'label'     => 'Régimen de renta (IRE)',
+                'tipo'      => 'select',
+                'opciones'  => [
+                    'ninguno'      => 'Ninguno',
+                    'ire_general'  => 'IRE General',
+                    'ire_simple'   => 'IRE SIMPLE',
+                    'ire_resimple' => 'IRE RESIMPLE',
+                ],
+                'requerido' => true,
+                'reglas'    => 'required|in_list[ninguno,ire_general,ire_simple,ire_resimple]',
+            ],
             // Los defaults de carga de comprobantes (default_afecta_iva/ire/irp,
             // forma de pago y cuentas de imputación) y los timbrados de venta
             // se editan en ConfiguracionContableController, no acá — ver
@@ -80,6 +92,18 @@ class EmpresasController extends CrudController
             'color_fondo_sidebar'    => ['label' => 'Fondo del sidebar', 'tipo' => 'hidden', 'reglas' => 'permit_empty|regex_match[/^#[0-9a-fA-F]{6}$/]'],
             'opacidad_fondo_sidebar' => ['label' => 'Opacidad del fondo', 'tipo' => 'hidden', 'reglas' => 'permit_empty|is_natural|less_than_equal_to[100]'],
             'marangatu_pass' => ['label' => 'Clave Marangatú', 'tipo' => 'text', 'sensible' => true],
+            'marangatu_imputacion_automatica' => ['label' => 'Imputar comprobantes automáticamente', 'tipo' => 'checkbox'],
+            'marangatu_obligacion_imputacion' => [
+                'label'    => 'Obligación destino al imputar',
+                'tipo'     => 'select',
+                'opciones' => [
+                    'iva_general' => 'IVA General',
+                    'irp_rsp'     => 'IRP - RSP',
+                    'ire'         => 'IRE',
+                    'no_imputar'  => 'No Imputar',
+                ],
+                'reglas'   => 'permit_empty|in_list[iva_general,irp_rsp,ire,no_imputar]',
+            ],
             'ips_rei_pass'   => ['label' => 'Clave IPS REI', 'tipo' => 'text', 'sensible' => true],
             'siara_pass'     => ['label' => 'Clave SIARA', 'tipo' => 'text', 'sensible' => true],
             'hechauka_pass'  => ['label' => 'Clave Hechauka', 'tipo' => 'text', 'sensible' => true],
@@ -88,12 +112,29 @@ class EmpresasController extends CrudController
         ];
     }
 
+    /** orden=iva_vto es el default (pedido explícito): al abrir el listado ya se ve ordenado por vencimiento próximo. */
+    private const ORDEN_PERMITIDO = ['iva_vto', 'razon_social'];
+
     public function index()
     {
         $q      = trim((string) $this->request->getGet('q'));
         $estado = (string) $this->request->getGet('estado');
+        $orden  = (string) $this->request->getGet('orden');
+        $orden  = in_array($orden, self::ORDEN_PERMITIDO, true) ? $orden : 'iva_vto';
+        $dir    = strtolower((string) $this->request->getGet('dir')) === 'desc' ? 'desc' : 'asc';
 
-        $modelo = model(Empresa::class)->orderBy('razon_social');
+        $modelo = model(Empresa::class);
+
+        if ($orden === 'iva_vto') {
+            // Las empresas sin día de vencimiento cargado (iva_vto NULL) van
+            // siempre al final, sea cual sea la dirección — si no, ASC las
+            // pone primero (NULL ordena antes que cualquier número) y tapa
+            // justo las que sí tienen fecha próxima, que es lo que se
+            // quiere ver primero.
+            $modelo->orderBy('iva_vto IS NULL, iva_vto ' . $dir, '', false);
+        } else {
+            $modelo->orderBy('razon_social', $dir);
+        }
 
         if ($q !== '') {
             $modelo->groupStart()->like('razon_social', $q)->orLike('ruc', $q)->groupEnd();
@@ -108,6 +149,8 @@ class EmpresasController extends CrudController
             'empresas'  => $modelo->findAll(),
             'q'         => $q,
             'estado'    => $estado,
+            'orden'     => $orden,
+            'dir'       => $dir,
         ]);
     }
 
@@ -136,6 +179,88 @@ class EmpresasController extends CrudController
         $this->guardarImagenSidebarSiVino((int) $id);
 
         return redirect()->to(site_url('empresas'))->with('success', 'Empresa guardada.');
+    }
+
+    /** Dashboard de la empresa: a donde se entra desde el listado, con sus datos y acceso a Editar. */
+    public function panel($id)
+    {
+        $fila = $this->modelo()->find($id);
+
+        if (! $fila) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        $mesActual = date('Y-m');
+
+        return view('empresas/panel', [
+            'titulo'          => $fila['razon_social'],
+            'activeNav'       => 'panel',
+            'empresaActiva'   => $fila,
+            'empresa'         => $fila,
+            'proximoVtoIva'   => Empresa::proximoVencimientoIva($fila),
+            'comprobantesMes' => model(\App\Models\Comprobante::class)->where('empresa_id', $id)->where('periodo', $mesActual)->countAllResults(),
+            'cobrosMes'       => (float) (model(\App\Models\Cobro::class)
+                ->where('empresa_id', $id)
+                ->where('fecha_pago >=', $mesActual . '-01')
+                ->where('fecha_pago <', date('Y-m-d', strtotime($mesActual . '-01 +1 month')))
+                ->selectSum('monto')
+                ->first()['monto'] ?? 0),
+            'documentosTotal' => model(\App\Models\Documento::class)->where('empresa_id', $id)->countAllResults(),
+        ]);
+    }
+
+    /**
+     * Arranca la consulta integral a Marangatú ("CONSULTAR MARANGATU": datos
+     * básicos, declaraciones, cuenta corriente, timbrados 5 años,
+     * certificado de cumplimiento) en el microservicio y devuelve de
+     * inmediato un job_id — el frontend hace polling con
+     * consultarMarangatuEstado() para ver el progreso real.
+     */
+    public function consultarMarangatuIniciar($id)
+    {
+        $fila = $this->modelo()->find($id);
+
+        if (! $fila) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        $resultado = (new \App\Libraries\Integraciones\MarangatuClient())->iniciarConsultaTodo($fila);
+
+        return $this->response->setJSON($resultado + ['csrf_token' => csrf_hash()]);
+    }
+
+    /** Progreso/resultado de un job iniciado con consultarMarangatuIniciar(). */
+    public function consultarMarangatuEstado($id, $jobId)
+    {
+        $fila = $this->modelo()->find($id);
+
+        if (! $fila) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        $resultado = (new \App\Libraries\Integraciones\MarangatuClient())->obtenerEstadoConsultaTodo($fila, $jobId);
+
+        return $this->response->setJSON($resultado);
+    }
+
+    /** Vista final de una consulta integral ya completa (o con error) — ver consultarMarangatuIniciar(). */
+    public function consultarMarangatuResultado($id, $jobId)
+    {
+        $fila = $this->modelo()->find($id);
+
+        if (! $fila) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        $estado = (new \App\Libraries\Integraciones\MarangatuClient())->obtenerEstadoConsultaTodo($fila, $jobId);
+
+        return view('empresas/consulta_marangatu_resultado', [
+            'titulo'        => 'Consulta Marangatú · ' . $fila['razon_social'],
+            'activeNav'     => 'panel',
+            'empresaActiva' => $fila,
+            'empresa'       => $fila,
+            'estado'        => $estado,
+        ]);
     }
 
     public function editar($id)

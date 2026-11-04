@@ -31,6 +31,20 @@ class ImportadorMarangatu
         'Monto No Gravado / Exento', 'Imputa IVA', 'Imputa IRE', 'Imputa IRP', 'No Imputar', 'Origen de la Información',
     ];
 
+    /**
+     * El export de Ventas de Marangatú nombra estas dos columnas distinto
+     * al de Compras (mismo dato, mismo lugar en la planilla) — bug real
+     * reportado: "Importar Marangatú" andaba perfecto con Compras pero
+     * reventaba con "no tiene la columna Fecha de Emisión" apenas se
+     * probaba con Ventas. Se normaliza el encabezado ANTES de validar
+     * COLUMNAS_ESPERADAS, así el resto del importador (que sigue
+     * buscando por el nombre de Compras) no se entera de la diferencia.
+     */
+    private const ALIAS_ENCABEZADOS = [
+        'Fecha de Emision' => 'Fecha de Emisión', // Ventas: sin tilde
+        'Periodo'          => 'Periodo de Emisión', // Ventas: nombre corto
+    ];
+
     private const IDENTIFICADOR_TIPO = ['RUC' => 'ruc', 'CÉDULA' => 'cedula', 'CEDULA' => 'cedula', 'CI' => 'cedula'];
     private const TIPO_REGISTRO      = ['COMPRAS' => 'compras', 'VENTAS' => 'ventas'];
     private const CONDICION_VENTA    = ['CONTADO' => 'contado', 'CRÉDITO' => 'credito', 'CREDITO' => 'credito'];
@@ -51,8 +65,11 @@ class ImportadorMarangatu
         }
 
         $filas       = $hoja->toArray(null, true, false, false);
-        $encabezados = array_map('trim', array_shift($filas) ?? []);
-        $col         = array_flip($encabezados);
+        $encabezados = array_map(
+            static fn (string $h) => self::ALIAS_ENCABEZADOS[$h] ?? $h,
+            array_map('trim', array_shift($filas) ?? [])
+        );
+        $col = array_flip($encabezados);
 
         foreach (self::COLUMNAS_ESPERADAS as $esperada) {
             if (! isset($col[$esperada])) {
