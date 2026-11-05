@@ -159,7 +159,7 @@ $imagenSidebarUrl = $esNueva ? null : empresa_imagen_sidebar_url($valores);
             <option value="no_imputar" <?= $v('marangatu_obligacion_imputacion') === 'no_imputar' ? 'selected' : '' ?>>No Imputar</option>
           </select>
         </div>
-        <div class="field span-2"><p class="hint">Cada inicio de mes (día 5), si está activo, el bot entra a Marangatú, imputa los comprobantes virtuales/electrónicos de Compras y Ventas del período recién cerrado como "Imputar todo" hacia la obligación elegida, y además descarga el detalle para traerlo a Comprobantes. Dejar "Sin definir" equivale a no procesar esta empresa, aunque el check esté activo.</p></div>
+        <div class="field span-2"><p class="hint">Cada inicio de mes (día 5), si está activo, el bot entra a Marangatú, descarga el detalle de Compras y Ventas del período recién cerrado para traerlo a Comprobantes, y además imputa esos comprobantes como "Imputar todo" ante el SET. La(s) obligación(es) destino (IVA General/IRP-RSP/IRE) se detectan solas desde el perfil del contribuyente en Marangatú — si el cliente tiene varias activas a la vez (ej. IVA General e IRP-RSP), se tildan todas. "Obligación destino al imputar" solo hace falta si querés forzar una distinta (o una sola) a lo detectado. Elegir "No Imputar" acá salta la imputación a propósito para esta empresa (igual se descarga el detalle).</p></div>
       </div>
     </div>
 

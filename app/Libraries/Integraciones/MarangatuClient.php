@@ -267,15 +267,23 @@ class MarangatuClient
 
     /**
      * Imputa (modo "Imputar todo") los comprobantes virtuales/electrónicos
-     * de Compras o Ventas de un período hacia una obligación (IVA GENERAL /
-     * IRP-RSP / IRE / No Imputar) — a diferencia del resto de esta clase,
-     * ESCRIBE de verdad ante el SET (no es una consulta), ver docblock de
-     * imputar_comprobantes_virtuales() en el microservicio para el detalle
-     * del flujo y la advertencia sobre qué partes están verificadas en vivo.
+     * de Compras o Ventas de un período hacia una o más obligaciones (IVA
+     * GENERAL / IRP-RSP / IRE / No Imputar) — a diferencia del resto de
+     * esta clase, ESCRIBE de verdad ante el SET (no es una consulta).
+     * Validado en vivo de punta a punta contra tres cuentas reales
+     * distintas, incluyendo un caso con dos obligaciones activas a la vez.
      *
-     * @return array{ok: bool, sin_pendientes?: bool, cantidad_comprobantes?: int, monto_total?: int, mensaje?: string, error?: string}
+     * $obligacion es OPCIONAL: si se omite (null), el microservicio detecta
+     * solas TODAS las obligaciones activas leyendo "Mi Perfil > Obligaciones"
+     * del propio RUC antes de imputar (IVA GENERAL/IRP-RSP/IRE son
+     * checkboxes independientes en Marangatú, no una elección única — ver
+     * _detectar_obligaciones_activas en el microservicio) — no hace falta
+     * configurar a mano qué obligación corresponde a cada empresa. Pasarla
+     * explícita sigue funcionando como override manual (fuerza una sola).
+     *
+     * @return array{ok: bool, sin_pendientes?: bool, sin_obligacion_detectada?: bool, obligaciones_usadas?: list<string>, cantidad_comprobantes?: int, monto_total?: int, mensaje?: string, error?: string}
      */
-    public function imputarComprobantes(array $empresa, string $tipoRegistro, int $anio, int $mes, string $obligacion): array
+    public function imputarComprobantes(array $empresa, string $tipoRegistro, int $anio, int $mes, ?string $obligacion = null): array
     {
         if (empty($empresa['marangatu_pass'])) {
             return ['ok' => false, 'error' => 'Esta empresa no tiene configurada la clave de Marangatú (Editar empresa → Portales fiscales).'];

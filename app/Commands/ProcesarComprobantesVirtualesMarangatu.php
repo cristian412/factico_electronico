@@ -12,9 +12,9 @@ use Throwable;
 
 /**
  * Bot mensual de "comprobantes virtuales": para cada empresa con
- * `marangatu_imputacion_automatica` activo Y una `marangatu_obligacion_imputacion`
- * elegida, procesa Compras y Ventas del PERÍODO ANTERIOR al mes en que corre
- * (pensado para cron el día 5 — ver abajo) en dos pasos independientes:
+ * `marangatu_imputacion_automatica` activo, procesa Compras y Ventas del
+ * PERÍODO ANTERIOR al mes en que corre (pensado para cron el día 5 — ver
+ * abajo) en dos pasos independientes:
  *
  *   1. Descarga el Excel real "Detalle de Comprobantes Registrados"
  *      (MarangatuClient::descargarExcelComprobantesRegistrados) y lo importa
@@ -22,10 +22,18 @@ use Throwable;
  *      "Importar Marangatú" — así los comprobantes (con Gravado 10%/5%, CDC,
  *      etc.) y sus asientos quedan en FACTICO sin que nadie tenga que bajar
  *      el archivo a mano.
- *   2. Imputa (modo "Imputar todo") esos comprobantes ante el SET hacia la
- *      obligación configurada (MarangatuClient::imputarComprobantes) — esto
- *      es una acción de cumplimiento tributario real, independiente del
- *      paso 1 (uno puede fallar sin afectar al otro).
+ *   2. Imputa (modo "Imputar todo") esos comprobantes ante el SET hacia una
+ *      o más obligaciones (MarangatuClient::imputarComprobantes) — esto es
+ *      una acción de cumplimiento tributario real, independiente del paso 1
+ *      (uno puede fallar sin afectar al otro). `marangatu_obligacion_imputacion`
+ *      es OPCIONAL: si la empresa no la tiene configurada, el microservicio
+ *      las detecta solas leyendo "Mi Perfil > Obligaciones" del RUC —
+ *      TODAS las que estén activas (IVA General/IRP-RSP/IRE son checkboxes
+ *      independientes en Marangatú, un contribuyente puede tener varias a
+ *      la vez — ver _detectar_obligaciones_activas en el microservicio).
+ *      Configurarla a mano sigue funcionando como override explícito (fuerza
+ *      una sola); dejarla en "No Imputar" sigue salteando la imputación a
+ *      propósito para esa empresa.
  *
  * Un paso fallido para una empresa no aborta el resto — se loguea y sigue
  * con la siguiente combinación empresa/tipo. Todo intento (éxito o error)
@@ -35,14 +43,6 @@ use Throwable;
  * terminen de reportar el período recién cerrado antes de procesarlo):
  *
  *   0 7 5 * * php /ruta/a/factico_app/spark marangatu:procesar-comprobantes-virtuales >> writable/logs/marangatu-comprobantes-virtuales.log 2>&1
- *
- * ADVERTENCIA (ver docblock de imputar_comprobantes_virtuales() en el
- * microservicio): el paso de imputación automática está escrito contra el
- * flujo real de Marangatú pero sin un segundo recorrido en vivo completo —
- * antes de depender de este cron sin supervisión, correrlo una vez a mano
- * (`php spark marangatu:procesar-comprobantes-virtuales`) contra una
- * empresa real con comprobantes pendientes y revisar el log y
- * `marangatu_consultas`.
  */
 class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
 {
@@ -82,8 +82,8 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
                 continue;
             }
 
-            if (empty($empresa['marangatu_obligacion_imputacion']) || $empresa['marangatu_obligacion_imputacion'] === 'no_imputar') {
-                CLI::write("{$empresa['razon_social']}: sin obligación de imputación configurada (o 'No Imputar'), se omite la imputación — igual se intenta traer el Excel.", 'yellow');
+            if ($empresa['marangatu_obligacion_imputacion'] === 'no_imputar') {
+                CLI::write("{$empresa['razon_social']}: obligación en 'No Imputar', se omite la imputación — igual se intenta traer el Excel.", 'yellow');
             }
 
             TenantContext::set((int) $empresa['contador_id']);
@@ -134,18 +134,25 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
         }
 
         // Paso 2: imputación real ante el SET (independiente del paso 1).
-        if (empty($empresa['marangatu_obligacion_imputacion']) || $empresa['marangatu_obligacion_imputacion'] === 'no_imputar') {
+        // "No Imputar" explícito es la única forma de saltear esto a
+        // propósito — dejarlo vacío ya no salta el paso, lo deja en manos
+        // de la autodetección del microservicio (null = "detectala sola").
+        if ($empresa['marangatu_obligacion_imputacion'] === 'no_imputar') {
             return;
         }
 
-        $imputacion = $cliente->imputarComprobantes($empresa, $tipoRegistro, $anio, $mes, $empresa['marangatu_obligacion_imputacion']);
+        $obligacion = $empresa['marangatu_obligacion_imputacion'] ?: null;
+        $imputacion = $cliente->imputarComprobantes($empresa, $tipoRegistro, $anio, $mes, $obligacion);
 
         if (! $imputacion['ok']) {
             CLI::write("{$prefijo}: ERROR al imputar — {$imputacion['error']}", 'red');
+        } elseif (! empty($imputacion['sin_obligacion_detectada'])) {
+            CLI::write("{$prefijo}: no se detectó ninguna obligación (IVA General/IRP-RSP/IRE) activa para este RUC, no se imputó nada.", 'yellow');
         } elseif (! empty($imputacion['sin_pendientes'])) {
             CLI::write("{$prefijo}: sin comprobantes pendientes de imputación.", 'green');
         } else {
-            CLI::write("{$prefijo}: imputados {$imputacion['cantidad_comprobantes']} comprobante(s) — {$imputacion['mensaje']}", 'green');
+            $obligaciones = implode(', ', $imputacion['obligaciones_usadas'] ?? []);
+            CLI::write("{$prefijo}: imputados {$imputacion['cantidad_comprobantes']} comprobante(s) hacia {$obligaciones} — {$imputacion['mensaje']}", 'green');
         }
     }
 
