@@ -74,14 +74,7 @@ class EstudioController extends BaseController
             throw PageNotFoundException::forPageNotFound();
         }
 
-        $tipo = match (pathinfo($ruta, PATHINFO_EXTENSION)) {
-            'svg'   => 'image/svg+xml',
-            'png'   => 'image/png',
-            'webp'  => 'image/webp',
-            default => 'image/jpeg',
-        };
-
-        return $this->response->setContentType($tipo)->setBody(file_get_contents($ruta));
+        return $this->servirArchivoCacheado($ruta, $this->tipoMimeImagen($ruta));
     }
 
     private function guardarImagenSiVino(int $contadorId): void

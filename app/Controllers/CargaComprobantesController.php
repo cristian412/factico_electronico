@@ -517,7 +517,7 @@ class CargaComprobantesController extends BaseController
 
         $mime = mime_content_type($ruta) ?: 'image/jpeg';
 
-        return $this->response->setContentType($mime)->setBody(file_get_contents($ruta));
+        return $this->servirArchivoCacheado($ruta, $mime);
     }
 
     /**

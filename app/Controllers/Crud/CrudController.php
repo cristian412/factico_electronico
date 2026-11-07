@@ -42,21 +42,45 @@ abstract class CrudController extends BaseController
     /** @var array<string, string> columna => label; si queda vacío, se arma de $campos */
     protected array $columnas = [];
 
+    /** Filas por página de los listados — ver paginar(). */
+    protected int $porPagina = 50;
+
     protected function modelo()
     {
         return model($this->modelClass);
     }
 
+    /**
+     * Pagina un listado ya armado (where/orderBy aplicados por el
+     * caller). Se agregó cuando /comprobantes pasó las 1200 filas sin
+     * límite — un listado genérico sin esto crece sin techo con el uso
+     * normal de la app. `countAllResults(false)` no resetea el builder,
+     * así el findAll() de abajo sigue viendo los mismos where().
+     *
+     * @return array{0: list<array<string, mixed>>, 1: int, 2: int, 3: int} [filas, totalPáginas, página, total]
+     */
+    protected function paginar($modelo): array
+    {
+        $pagina = max(1, (int) $this->request->getGet('pagina'));
+        $total  = $modelo->countAllResults(false);
+        $filas  = $modelo->findAll($this->porPagina, ($pagina - 1) * $this->porPagina);
+
+        return [$filas, max(1, (int) ceil($total / $this->porPagina)), $pagina, $total];
+    }
+
     public function index()
     {
-        $filas = $this->modelo()->orderBy('id', 'DESC')->findAll();
+        [$filas, $totalPaginas, $pagina, $total] = $this->paginar($this->modelo()->orderBy('id', 'DESC'));
 
         return view('crud/index', [
-            'titulo'    => $this->titulo,
-            'activeNav' => $this->ruta,
-            'ruta'      => $this->ruta,
-            'columnas'  => $this->columnas ?: $this->columnasPorDefecto(),
-            'filas'     => $filas,
+            'titulo'       => $this->titulo,
+            'activeNav'    => $this->ruta,
+            'ruta'         => $this->ruta,
+            'columnas'     => $this->columnas ?: $this->columnasPorDefecto(),
+            'filas'        => $filas,
+            'pagina'       => $pagina,
+            'totalPaginas' => $totalPaginas,
+            'total'        => $total,
         ]);
     }
 

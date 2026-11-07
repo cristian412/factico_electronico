@@ -54,7 +54,7 @@ class ComprobantesController extends CrudController
             $modelo->where('empresa_id', $empresaId);
         }
 
-        $comprobantes = $modelo->findAll();
+        [$comprobantes, $totalPaginas, $pagina, $total] = $this->paginar($modelo);
 
         // el listado genérico no sabe resolver "empresa_id -> nombre de la
         // empresa" ni formatear guaraníes, así que se arma la fila a mostrar acá
@@ -72,6 +72,9 @@ class ComprobantesController extends CrudController
             'ruta'          => $this->ruta,
             'columnas'      => $this->columnas,
             'filas'         => $comprobantes,
+            'pagina'        => $pagina,
+            'totalPaginas'  => $totalPaginas,
+            'total'         => $total,
             'botonNuevo'    => 'Cargar comprobante',
             // comprobantes/nuevo ahora exige empresa_id (ver CargaComprobantesController::nuevo) —
             // sin esto, "Cargar comprobante" tirado desde un listado sin filtro rompía con 404.

@@ -44,4 +44,40 @@ abstract class BaseController extends Controller
         // Preload any models, libraries, etc, here.
         // $this->session = service('session');
     }
+
+    /**
+     * Sirve un archivo ya escapado del webroot (logo, foto de comprobante,
+     * PDF de documento, fondo de sidebar) con ETag/Cache-Control, y
+     * responde 304 si el navegador ya lo tiene — sin esto cada visita a
+     * una pantalla con una de estas imágenes/PDFs volvía a bajar el
+     * archivo entero (se vio un caso real: 2.2MB por fila en /empresas
+     * para un ícono de 38px). No se usa para achicar nada acá — eso, si
+     * corresponde, se hace al guardar el archivo (ver
+     * EmpresasController::guardarLogoSiVino()).
+     */
+    protected function servirArchivoCacheado(string $ruta, string $tipo)
+    {
+        $etag = '"' . md5_file($ruta) . '"';
+
+        if (trim((string) $this->request->getHeaderLine('If-None-Match')) === $etag) {
+            return $this->response->setStatusCode(304);
+        }
+
+        return $this->response
+            ->setContentType($tipo)
+            ->setHeader('Cache-Control', 'private, max-age=604800')
+            ->setHeader('ETag', $etag)
+            ->setBody(file_get_contents($ruta));
+    }
+
+    /** Tipo MIME por extensión para los uploads de imagen (logo, fondo de sidebar) — svg/png/webp/jpg. */
+    protected function tipoMimeImagen(string $ruta): string
+    {
+        return match (pathinfo($ruta, PATHINFO_EXTENSION)) {
+            'svg'   => 'image/svg+xml',
+            'png'   => 'image/png',
+            'webp'  => 'image/webp',
+            default => 'image/jpeg',
+        };
+    }
 }

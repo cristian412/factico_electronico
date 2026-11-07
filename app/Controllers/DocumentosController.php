@@ -182,9 +182,7 @@ class DocumentosController extends CrudController
             throw PageNotFoundException::forPageNotFound();
         }
 
-        return $this->response
-            ->setContentType('application/pdf')
-            ->setBody(file_get_contents($ruta));
+        return $this->servirArchivoCacheado($ruta, 'application/pdf');
     }
 
     private function guardarArchivo(int $id, $archivoSubido): void

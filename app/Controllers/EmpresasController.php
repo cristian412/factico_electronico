@@ -322,7 +322,7 @@ class EmpresasController extends CrudController
             throw PageNotFoundException::forPageNotFound();
         }
 
-        return $this->servirImagenCacheada($ruta);
+        return $this->servirArchivoCacheado($ruta, $this->tipoMimeImagen($ruta));
     }
 
     /** Sirve la imagen de fondo del sidebar de esta empresa — mismo patrón que logo(). */
@@ -340,37 +340,7 @@ class EmpresasController extends CrudController
             throw PageNotFoundException::forPageNotFound();
         }
 
-        return $this->servirImagenCacheada($ruta);
-    }
-
-    /**
-     * Sirve un archivo de imagen con ETag/Last-Modified + Cache-Control, y
-     * responde 304 si el navegador ya lo tiene — el listado de empresas
-     * pinta el logo de cada fila como ícono chico, así que sin esto el
-     * navegador volvía a bajar el archivo entero en cada visita a
-     * /empresas (ver guardarLogoSiVino(): ahora además se achica al
-     * subirlo, esto cubre lo que ya estaba guardado sin achicar).
-     */
-    private function servirImagenCacheada(string $ruta)
-    {
-        $tipo = match (pathinfo($ruta, PATHINFO_EXTENSION)) {
-            'svg'   => 'image/svg+xml',
-            'png'   => 'image/png',
-            'webp'  => 'image/webp',
-            default => 'image/jpeg',
-        };
-
-        $etag = '"' . md5_file($ruta) . '"';
-
-        if (trim((string) $this->request->getHeaderLine('If-None-Match')) === $etag) {
-            return $this->response->setStatusCode(304);
-        }
-
-        return $this->response
-            ->setContentType($tipo)
-            ->setHeader('Cache-Control', 'private, max-age=604800')
-            ->setHeader('ETag', $etag)
-            ->setBody(file_get_contents($ruta));
+        return $this->servirArchivoCacheado($ruta, $this->tipoMimeImagen($ruta));
     }
 
     private function guardarLogoSiVino(int $id): void

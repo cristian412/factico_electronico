@@ -18,4 +18,17 @@
   ) ?>
 </div>
 
+<?php if (($totalPaginas ?? 1) > 1): ?>
+  <?php $paginaUrl = static fn (int $p): string => site_url($ruta) . '?' . http_build_query(array_merge($_GET, ['pagina' => $p])); ?>
+  <div class="filters" style="justify-content:center;margin-top:10px">
+    <?php if ($pagina > 1): ?>
+      <a class="btn btn-ghost btn-sm" href="<?= esc($paginaUrl($pagina - 1)) ?>">← Anterior</a>
+    <?php endif; ?>
+    <span style="color:var(--ink-500);font-size:13px">Página <?= (int) $pagina ?> de <?= (int) $totalPaginas ?> (<?= (int) $total ?> en total)</span>
+    <?php if ($pagina < $totalPaginas): ?>
+      <a class="btn btn-ghost btn-sm" href="<?= esc($paginaUrl($pagina + 1)) ?>">Siguiente →</a>
+    <?php endif; ?>
+  </div>
+<?php endif; ?>
+
 <?= $this->endSection() ?>
