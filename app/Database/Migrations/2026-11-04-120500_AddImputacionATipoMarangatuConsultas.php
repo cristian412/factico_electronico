@@ -13,20 +13,32 @@ use CodeIgniter\Database\Migration;
  */
 class AddImputacionATipoMarangatuConsultas extends Migration
 {
+    // Ver el docblock de AddEstadoCuentaATipoMarangatuConsultas: Forge en
+    // vez de ALTER...MODIFY crudo (sintaxis MySQL, rompía la suite en SQLite).
     public function up()
     {
-        $this->db->query(
-            "ALTER TABLE marangatu_consultas MODIFY COLUMN tipo "
-            . "ENUM('cuenta_corriente', 'comprobantes_registrados', 'estado_cuenta', 'timbrados', 'consulta_completa', "
-            . "'imputacion_compras', 'imputacion_ventas', 'excel_comprobantes_registrados') NOT NULL"
-        );
+        $this->forge->modifyColumn('marangatu_consultas', [
+            'tipo' => [
+                'name' => 'tipo',
+                'type' => 'ENUM',
+                'constraint' => [
+                    'cuenta_corriente', 'comprobantes_registrados', 'estado_cuenta', 'timbrados', 'consulta_completa',
+                    'imputacion_compras', 'imputacion_ventas', 'excel_comprobantes_registrados',
+                ],
+                'null' => false,
+            ],
+        ]);
     }
 
     public function down()
     {
-        $this->db->query(
-            "ALTER TABLE marangatu_consultas MODIFY COLUMN tipo "
-            . "ENUM('cuenta_corriente', 'comprobantes_registrados', 'estado_cuenta', 'timbrados', 'consulta_completa') NOT NULL"
-        );
+        $this->forge->modifyColumn('marangatu_consultas', [
+            'tipo' => [
+                'name' => 'tipo',
+                'type' => 'ENUM',
+                'constraint' => ['cuenta_corriente', 'comprobantes_registrados', 'estado_cuenta', 'timbrados', 'consulta_completa'],
+                'null' => false,
+            ],
+        ]);
     }
 }
