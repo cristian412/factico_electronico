@@ -322,14 +322,7 @@ class EmpresasController extends CrudController
             throw PageNotFoundException::forPageNotFound();
         }
 
-        $tipo = match (pathinfo($ruta, PATHINFO_EXTENSION)) {
-            'svg'   => 'image/svg+xml',
-            'png'   => 'image/png',
-            'webp'  => 'image/webp',
-            default => 'image/jpeg',
-        };
-
-        return $this->response->setContentType($tipo)->setBody(file_get_contents($ruta));
+        return $this->servirImagenCacheada($ruta);
     }
 
     /** Sirve la imagen de fondo del sidebar de esta empresa — mismo patrón que logo(). */
@@ -347,6 +340,19 @@ class EmpresasController extends CrudController
             throw PageNotFoundException::forPageNotFound();
         }
 
+        return $this->servirImagenCacheada($ruta);
+    }
+
+    /**
+     * Sirve un archivo de imagen con ETag/Last-Modified + Cache-Control, y
+     * responde 304 si el navegador ya lo tiene — el listado de empresas
+     * pinta el logo de cada fila como ícono chico, así que sin esto el
+     * navegador volvía a bajar el archivo entero en cada visita a
+     * /empresas (ver guardarLogoSiVino(): ahora además se achica al
+     * subirlo, esto cubre lo que ya estaba guardado sin achicar).
+     */
+    private function servirImagenCacheada(string $ruta)
+    {
         $tipo = match (pathinfo($ruta, PATHINFO_EXTENSION)) {
             'svg'   => 'image/svg+xml',
             'png'   => 'image/png',
@@ -354,7 +360,17 @@ class EmpresasController extends CrudController
             default => 'image/jpeg',
         };
 
-        return $this->response->setContentType($tipo)->setBody(file_get_contents($ruta));
+        $etag = '"' . md5_file($ruta) . '"';
+
+        if (trim((string) $this->request->getHeaderLine('If-None-Match')) === $etag) {
+            return $this->response->setStatusCode(304);
+        }
+
+        return $this->response
+            ->setContentType($tipo)
+            ->setHeader('Cache-Control', 'private, max-age=604800')
+            ->setHeader('ETag', $etag)
+            ->setBody(file_get_contents($ruta));
     }
 
     private function guardarLogoSiVino(int $id): void
@@ -374,7 +390,22 @@ class EmpresasController extends CrudController
 
         $ext    = strtolower($archivo->getClientExtension() ?: $archivo->guessExtension() ?: 'png');
         $nombre = $id . '.' . $ext;
-        $archivo->move($carpeta, $nombre, true);
+
+        // El logo solo se pinta como ícono chico (38px en el listado, 32px
+        // en el sidebar) — guardar el original tal cual subido hacía que
+        // /empresas bajara varios MB por fila (se vio un caso real de
+        // 2.2MB para un ícono de 38px). fit() recorta al cuadrado como
+        // hace el CSS (background-size:cover), así no se deforma; solo se
+        // aplica si el original es más grande que el destino, para no
+        // agrandar (y perder calidad de) un logo que ya viene chico.
+        $medidas = $ext !== 'svg' ? @getimagesize($archivo->getTempName()) : false;
+
+        if ($medidas && ($medidas[0] > 256 || $medidas[1] > 256)) {
+            service('image')->withFile($archivo->getTempName())->fit(256, 256, 'center')->save($carpeta . '/' . $nombre, 82);
+            $archivo->delete();
+        } else {
+            $archivo->move($carpeta, $nombre, true);
+        }
 
         model(Empresa::class)->skipValidation(true)->update($id, ['logo_path' => $nombre]);
     }
@@ -396,7 +427,19 @@ class EmpresasController extends CrudController
 
         $ext    = strtolower($archivo->getClientExtension() ?: $archivo->guessExtension() ?: 'jpg');
         $nombre = $id . '.' . $ext;
-        $archivo->move($carpeta, $nombre, true);
+
+        // Fondo del sidebar: se ve grande, pero igual no hace falta
+        // guardar el original a resolución de cámara — 1600px de ancho
+        // alcanza de sobra y evita el mismo problema que el logo. Solo se
+        // achica si el original es más ancho, para no agrandar uno chico.
+        $medidas = $ext !== 'svg' ? @getimagesize($archivo->getTempName()) : false;
+
+        if ($medidas && $medidas[0] > 1600) {
+            service('image')->withFile($archivo->getTempName())->resize(1600, 1600, true, 'width')->save($carpeta . '/' . $nombre, 82);
+            $archivo->delete();
+        } else {
+            $archivo->move($carpeta, $nombre, true);
+        }
 
         model(Empresa::class)->skipValidation(true)->update($id, ['imagen_fondo_sidebar' => $nombre]);
     }
