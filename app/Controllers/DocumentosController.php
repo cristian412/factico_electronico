@@ -6,6 +6,7 @@ use App\Controllers\Crud\CrudController;
 use App\Models\Empresa;
 use App\Models\Documento;
 use App\Models\TipoDocumento;
+use App\Models\Usuario;
 use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -22,6 +23,7 @@ class DocumentosController extends CrudController
         'empresa'      => 'Empresa',
         'tipo'         => 'Tipo',
         'periodo'      => 'Período',
+        'usuario'      => 'Cargado por',
     ];
 
     /** 'opciones' con closures no puede ser un valor por defecto de propiedad (ver ComprobantesController). */
@@ -57,6 +59,11 @@ class DocumentosController extends CrudController
                 'requerido'   => true,
                 'reglas'      => 'required|regex_match[/^\d{4}-\d{2}$/]',
             ],
+            'observacion' => [
+                'label'     => 'Observación',
+                'tipo'      => 'textarea',
+                'requerido' => false,
+            ],
         ];
     }
 
@@ -89,10 +96,12 @@ class DocumentosController extends CrudController
 
         $documentos = $modelo->findAll();
         $empresas   = array_column(model(Empresa::class)->findAll(), 'razon_social', 'id');
+        $usuarios   = array_column(model(Usuario::class)->findAll(), 'nombre', 'id');
 
         foreach ($documentos as &$fila) {
             $fila['empresa'] = $empresas[$fila['empresa_id']] ?? '?';
             $fila['tipo']    = $tipos[$fila['tipo_documento_id']] ?? '?';
+            $fila['usuario'] = $usuarios[$fila['usuario_id']] ?? '—';
         }
 
         return view('documentos/index', [
@@ -175,10 +184,10 @@ class DocumentosController extends CrudController
             return redirect()->to(site_url($this->ruta . '/' . $id . '/editar'))->withInput()->with('errors', $this->validator->getErrors());
         }
 
-        $datos               = $this->datosDelFormulario(true);
-        $datos['usuario_id'] = session()->get('usuario_id');
-
-        model(Documento::class)->update($id, $datos);
+        // a diferencia de crear(), acá NO se pisa usuario_id — "Cargado
+        // por" tiene que seguir mostrando quién subió el documento
+        // originalmente, no quién lo editó después.
+        model(Documento::class)->update($id, $this->datosDelFormulario(true));
 
         $archivoSubido = $this->request->getFile('archivo');
         if ($archivoSubido && $archivoSubido->isValid() && ! $archivoSubido->hasMoved()) {

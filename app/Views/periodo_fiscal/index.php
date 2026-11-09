@@ -113,12 +113,16 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     <?php if ($documentosPeriodo): ?>
       <div class="table-wrap" style="margin-bottom:14px">
         <table>
-          <thead><tr><th>Tipo</th><th>Subido</th><th></th></tr></thead>
+          <thead><tr><th>Tipo</th><th>Subido</th><th>Observación</th><th></th></tr></thead>
           <tbody>
             <?php foreach ($documentosPeriodo as $doc): ?>
               <tr>
                 <td class="strong"><?= esc($doc['tipo']) ?></td>
-                <td style="color:var(--ink-500);font-size:13px"><?= esc(date('d/m/Y H:i', strtotime($doc['updated_at']))) ?></td>
+                <td style="color:var(--ink-500);font-size:13px">
+                  <?= esc(date('d/m/Y H:i', strtotime($doc['created_at']))) ?>
+                  <?php if ($doc['usuario']): ?><br><small>por <?= esc($doc['usuario']) ?></small><?php endif; ?>
+                </td>
+                <td style="color:var(--ink-500);font-size:13px"><?= $doc['observacion'] ? esc($doc['observacion']) : '—' ?></td>
                 <td style="white-space:nowrap;text-align:right">
                   <a href="<?= site_url('documentos/' . $doc['id'] . '/archivo') ?>" target="_blank" class="btn btn-ghost btn-sm">Ver PDF</a>
                   <button type="button" class="btn btn-ghost btn-sm btn-eliminar-documento" style="color:var(--danger-600)" data-url="<?= site_url('documentos/' . $doc['id'] . '/eliminar') ?>">Eliminar</button>
@@ -291,6 +295,10 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     <div class="field" style="margin-top:10px">
       <label for="documentoArchivo">Archivo PDF</label>
       <input type="file" id="documentoArchivo" name="documento" accept="application/pdf" required style="width:100%">
+    </div>
+    <div class="field" style="margin-top:10px">
+      <label for="documentoObservacion">Observación (opcional)</label>
+      <textarea id="documentoObservacion" name="observacion" rows="2" style="width:100%"></textarea>
     </div>
     <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
       <button type="button" class="btn btn-ghost" data-cerrar-dialog="dialogDocumento">Cancelar</button>

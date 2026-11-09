@@ -10,6 +10,7 @@ use App\Models\Documento;
 use App\Models\Empresa;
 use App\Models\MarangatuConsulta;
 use App\Models\TipoDocumento;
+use App\Models\Usuario;
 use CodeIgniter\Exceptions\PageNotFoundException;
 
 /**
@@ -227,6 +228,7 @@ class PeriodoFiscalController extends BaseController
             'empresa_id'        => (int) $empresaId,
             'tipo_documento_id' => $tipoId,
             'periodo'           => $periodo,
+            'observacion'       => $this->request->getPost('observacion') ?: null,
             'usuario_id'        => session()->get('usuario_id'),
         ], true);
 
@@ -245,7 +247,8 @@ class PeriodoFiscalController extends BaseController
     /** Todos los Documentos de esta empresa+período, de cualquier tipo, más recientes primero. */
     private function documentosDelPeriodo(int $empresaId, string $periodo): array
     {
-        $tipos = model(TipoDocumento::class)->paraSelect();
+        $tipos    = model(TipoDocumento::class)->paraSelect();
+        $usuarios = array_column(model(Usuario::class)->findAll(), 'nombre', 'id');
 
         $documentos = model(Documento::class)
             ->where('empresa_id', $empresaId)
@@ -254,7 +257,8 @@ class PeriodoFiscalController extends BaseController
             ->findAll();
 
         foreach ($documentos as &$doc) {
-            $doc['tipo'] = $tipos[$doc['tipo_documento_id']] ?? '?';
+            $doc['tipo']    = $tipos[$doc['tipo_documento_id']] ?? '?';
+            $doc['usuario'] = $usuarios[$doc['usuario_id']] ?? null;
         }
 
         return $documentos;

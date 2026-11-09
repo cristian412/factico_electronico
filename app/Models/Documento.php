@@ -16,6 +16,7 @@ class Documento extends TenantModel
         'tipo_documento_id',
         'usuario_id',
         'periodo',
+        'observacion',
         'archivo',
     ];
 
