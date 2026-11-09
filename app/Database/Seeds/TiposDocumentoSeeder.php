@@ -8,7 +8,15 @@ class TiposDocumentoSeeder extends Seeder
 {
     public function run()
     {
-        $nombres = ['Sin definir', 'Declaración Jurada IVA', 'Certificado de Cumplimiento Tributario (CCT)'];
+        $nombres = [
+            'Sin definir',
+            'Declaración Jurada',
+            'Declaración Jurada Rectificativa',
+            'CCT',
+            'Constancia Declaración RG 90',
+            'Constancia de Actualización de Datos',
+            'Recibo de pago de Impuestos o Multas',
+        ];
 
         foreach ($nombres as $nombre) {
             $existe = $this->db->table('tipos_documento')->where('nombre', $nombre)->get()->getRow();

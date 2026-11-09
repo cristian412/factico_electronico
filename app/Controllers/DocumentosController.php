@@ -60,30 +60,51 @@ class DocumentosController extends CrudController
         ];
     }
 
+    /**
+     * Listado general de Documentos, con filtro por empresa y por tipo.
+     * El filtro de tipo es una búsqueda libre por nombre (no un select
+     * exacto): pedido explícito de Cristian para que poner "Declaración
+     * Jurada" muestre también las Rectificativas (contienen esa frase),
+     * y poner "Rectificativa" muestre solo esas.
+     */
     public function index()
     {
         $modelo = model(Documento::class)->orderBy('periodo', 'DESC');
 
-        if ($empresaId = $this->request->getGet('empresa_id')) {
+        $empresaId = $this->request->getGet('empresa_id');
+        if ($empresaId) {
             $modelo->where('empresa_id', $empresaId);
+        }
+
+        $tipos = model(TipoDocumento::class)->paraSelect();
+
+        $q = trim((string) $this->request->getGet('q'));
+        if ($q !== '') {
+            $tipoIdsQueMatchean = array_keys(array_filter(
+                $tipos,
+                static fn ($nombre) => mb_stripos($nombre, $q) !== false
+            ));
+            $modelo->whereIn('tipo_documento_id', $tipoIdsQueMatchean ?: [0]);
         }
 
         $documentos = $modelo->findAll();
         $empresas   = array_column(model(Empresa::class)->findAll(), 'razon_social', 'id');
-        $tipos      = model(TipoDocumento::class)->paraSelect();
 
         foreach ($documentos as &$fila) {
             $fila['empresa'] = $empresas[$fila['empresa_id']] ?? '?';
             $fila['tipo']    = $tipos[$fila['tipo_documento_id']] ?? '?';
         }
 
-        return view('crud/index', [
-            'titulo'        => $this->titulo,
-            'activeNav'     => 'documentos',
-            'empresaActiva' => $empresaId ? model(Empresa::class)->find($empresaId) : null,
-            'ruta'          => $this->ruta,
-            'columnas'      => $this->columnas,
-            'filas'         => $documentos,
+        return view('documentos/index', [
+            'titulo'          => $this->titulo,
+            'activeNav'       => 'documentos',
+            'empresaActiva'   => $empresaId ? model(Empresa::class)->find($empresaId) : null,
+            'empresaIdFiltro' => $empresaId,
+            'empresas'        => $empresas,
+            'q'               => $q,
+            'ruta'            => $this->ruta,
+            'columnas'        => $this->columnas,
+            'filas'           => $documentos,
         ]);
     }
 

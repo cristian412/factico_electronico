@@ -112,7 +112,7 @@ $routes->group('empresas/(:num)/periodo/(:segment)', ['filter' => 'auth'], stati
     $routes->post('pdf', 'PeriodoFiscalController::subirPdf/$1/$2');
     $routes->post('lote/(:num)/pagina/(:num)', 'PeriodoFiscalController::procesarPagina/$1/$2/$3/$4');
     $routes->post('marangatu', 'PeriodoFiscalController::importarMarangatu/$1/$2');
-    $routes->post('declaracion-jurada', 'PeriodoFiscalController::subirDeclaracionJurada/$1/$2');
+    $routes->post('documento', 'PeriodoFiscalController::subirDocumento/$1/$2');
     $routes->get('registro-set', 'PeriodoFiscalController::descargarRegistroSet/$1/$2');
 });
 

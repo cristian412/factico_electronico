@@ -56,7 +56,8 @@ class PeriodoFiscalController extends BaseController
             'resumen'       => $this->resumenGeneral($comprobantes, $pendientes, $aprobados, $rechazados),
             'resumenIva'    => $this->resumenIva($aprobados),
             'verificado'    => (bool) $this->request->getGet('verificado'),
-            'declaracionJurada' => $this->declaracionJuradaDelPeriodo((int) $empresaId, $periodo),
+            'documentosPeriodo' => $this->documentosDelPeriodo((int) $empresaId, $periodo),
+            'tiposDocumento'    => model(TipoDocumento::class)->where('nombre !=', 'Sin definir')->orderBy('nombre')->findAll(),
             'consultasMarangatu' => model(MarangatuConsulta::class)
                 ->where('empresa_id', $empresaId)
                 ->orderBy('id', 'DESC')
@@ -192,44 +193,42 @@ class PeriodoFiscalController extends BaseController
     }
 
     /**
-     * Sube (o reemplaza) el PDF de la declaración jurada de IVA que ya se
-     * presentó ante la SET para este período — no la genera el sistema,
-     * es prueba de lo que el contribuyente efectivamente presentó. Se
-     * guarda como un Documento más (tipo "Declaración Jurada IVA"),
-     * reusando el mismo almacenamiento que DocumentosController — así
-     * el período fiscal es un atajo para cargarla sin salir del hub,
-     * pero sigue apareciendo en el listado general de Documentos.
+     * Sube un PDF al listado de Documentos de este período — no lo genera
+     * el sistema, es prueba de lo que el contribuyente efectivamente
+     * presentó/recibió (declaración jurada, rectificativa, CCT,
+     * constancias, recibos de pago, etc. — ver tipos_documento). Se
+     * guarda como un Documento más, reusando el mismo almacenamiento que
+     * DocumentosController — así el período fiscal es un atajo para
+     * cargarlo sin salir del hub, pero sigue apareciendo en el listado
+     * general de Documentos. A diferencia de la versión anterior (un
+     * solo "slot" para la DDJJ que se sobreescribía al "Reemplazar"),
+     * cada subida crea un registro nuevo: puede haber varios documentos
+     * del mismo tipo en un período (p. ej. una declaración jurada y, más
+     * tarde, su rectificativa).
      */
-    public function subirDeclaracionJurada($empresaId, $periodo)
+    public function subirDocumento($empresaId, $periodo)
     {
         $this->empresaOFalla($empresaId);
-        $archivo = $this->request->getFile('declaracion_jurada');
+        $archivo = $this->request->getFile('documento');
+        $tipoId  = (int) $this->request->getPost('tipo_documento_id');
 
         if (! $archivo || ! $archivo->isValid() || $archivo->getClientExtension() !== 'pdf') {
             return redirect()->to(site_url('empresas/' . $empresaId . '/periodo/' . $periodo))
-                ->with('error', 'Subí la declaración jurada en PDF.');
+                ->with('error', 'Subí el documento en PDF.');
         }
 
-        $tipoId = $this->tipoDeclaracionJuradaId();
-
-        if (! $tipoId) {
+        if (! $tipoId || ! model(TipoDocumento::class)->find($tipoId)) {
             return redirect()->to(site_url('empresas/' . $empresaId . '/periodo/' . $periodo))
-                ->with('error', 'Falta el catálogo de tipos de documento — corré el seeder TiposDocumentoSeeder.');
+                ->with('error', 'Elegí el tipo de documento.');
         }
 
-        $modelo     = model(Documento::class);
-        $existente  = $this->declaracionJuradaDelPeriodo((int) $empresaId, $periodo);
-        $datosFijos = [
+        $modelo = model(Documento::class);
+        $id     = $modelo->insert([
             'empresa_id'        => (int) $empresaId,
             'tipo_documento_id' => $tipoId,
             'periodo'           => $periodo,
             'usuario_id'        => session()->get('usuario_id'),
-        ];
-
-        $id = $existente ? (int) $existente['id'] : $modelo->insert($datosFijos, true);
-        if ($existente) {
-            $modelo->update($id, $datosFijos);
-        }
+        ], true);
 
         $contadorId = session()->get('contador_id');
         $carpeta    = WRITEPATH . 'uploads/documentos/' . $contadorId;
@@ -240,29 +239,25 @@ class PeriodoFiscalController extends BaseController
         $modelo->skipValidation(true)->update($id, ['archivo' => $id . '.pdf']);
 
         return redirect()->to(site_url('empresas/' . $empresaId . '/periodo/' . $periodo))
-            ->with('success', 'Declaración jurada guardada.');
+            ->with('success', 'Documento guardado.');
     }
 
-    private function declaracionJuradaDelPeriodo(int $empresaId, string $periodo): ?array
+    /** Todos los Documentos de esta empresa+período, de cualquier tipo, más recientes primero. */
+    private function documentosDelPeriodo(int $empresaId, string $periodo): array
     {
-        $tipoId = $this->tipoDeclaracionJuradaId();
+        $tipos = model(TipoDocumento::class)->paraSelect();
 
-        if (! $tipoId) {
-            return null;
-        }
-
-        return model(Documento::class)
+        $documentos = model(Documento::class)
             ->where('empresa_id', $empresaId)
             ->where('periodo', $periodo)
-            ->where('tipo_documento_id', $tipoId)
-            ->first();
-    }
+            ->orderBy('created_at', 'DESC')
+            ->findAll();
 
-    private function tipoDeclaracionJuradaId(): int
-    {
-        $tipo = model(TipoDocumento::class)->where('nombre', 'Declaración Jurada IVA')->first();
+        foreach ($documentos as &$doc) {
+            $doc['tipo'] = $tipos[$doc['tipo_documento_id']] ?? '?';
+        }
 
-        return (int) ($tipo['id'] ?? 0);
+        return $documentos;
     }
 
     /** Período "AAAA-MM" -> [primer día, último día] en formato DD/MM/YYYY (lo que pide Marangatú, máx. 1 mes de rango). */

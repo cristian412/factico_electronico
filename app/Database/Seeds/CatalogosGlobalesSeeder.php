@@ -45,8 +45,12 @@ class CatalogosGlobalesSeeder extends Seeder
 
         $this->upsertPorNombre('tipos_documento', [
             'Sin definir',
-            'Declaración Jurada IVA',
-            'Certificado de Cumplimiento Tributario (CCT)',
+            'Declaración Jurada',
+            'Declaración Jurada Rectificativa',
+            'CCT',
+            'Constancia Declaración RG 90',
+            'Constancia de Actualización de Datos',
+            'Recibo de pago de Impuestos o Multas',
         ]);
     }
 

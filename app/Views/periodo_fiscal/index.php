@@ -108,29 +108,30 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
 </div>
 
 <div class="card" style="margin-bottom:20px">
-  <div class="card-head"><h3>Declaración jurada presentada</h3></div>
+  <div class="card-head"><h3>Documentos</h3><span class="tag"><?= count($documentosPeriodo) ?></span></div>
   <div style="padding:16px 22px">
-    <?php $ddjjCargada = $declaracionJurada && ! empty($declaracionJurada['archivo']); ?>
-    <?php if ($ddjjCargada): ?>
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <span class="badge badge-ok">Cargada</span>
-        <span style="color:var(--ink-500);font-size:13px">Subida el <?= esc(date('d/m/Y H:i', strtotime($declaracionJurada['updated_at']))) ?></span>
-        <a href="<?= site_url('documentos/' . $declaracionJurada['id'] . '/archivo') ?>" target="_blank" class="btn btn-ghost btn-sm">Ver PDF</a>
-        <button type="button" class="btn btn-ghost btn-sm" id="btnReemplazarDdjj">Reemplazar</button>
+    <?php if ($documentosPeriodo): ?>
+      <div class="table-wrap" style="margin-bottom:14px">
+        <table>
+          <thead><tr><th>Tipo</th><th>Subido</th><th></th></tr></thead>
+          <tbody>
+            <?php foreach ($documentosPeriodo as $doc): ?>
+              <tr>
+                <td class="strong"><?= esc($doc['tipo']) ?></td>
+                <td style="color:var(--ink-500);font-size:13px"><?= esc(date('d/m/Y H:i', strtotime($doc['updated_at']))) ?></td>
+                <td style="white-space:nowrap;text-align:right">
+                  <a href="<?= site_url('documentos/' . $doc['id'] . '/archivo') ?>" target="_blank" class="btn btn-ghost btn-sm">Ver PDF</a>
+                  <button type="button" class="btn btn-ghost btn-sm btn-eliminar-documento" style="color:var(--danger-600)" data-url="<?= site_url('documentos/' . $doc['id'] . '/eliminar') ?>">Eliminar</button>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
       </div>
     <?php else: ?>
-      <p class="hint" style="margin:0">Todavía no se cargó la declaración jurada de IVA que se presentó a la SET para este período.</p>
+      <p class="hint" style="margin:0 0 14px">Todavía no se cargó ningún documento para este período (declaración jurada, rectificativa, CCT, constancias, recibo de pago...).</p>
     <?php endif; ?>
-    <form id="formDdjj" action="<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/declaracion-jurada') ?>" method="post" enctype="multipart/form-data" style="margin-top:<?= $ddjjCargada ? '12px;display:none' : '12px' ?>">
-      <?= csrf_field() ?>
-      <div class="field" style="max-width:360px">
-        <label for="ddjjArchivo">Archivo PDF</label>
-        <input type="file" id="ddjjArchivo" name="declaracion_jurada" accept="application/pdf" required>
-      </div>
-      <div style="margin-top:10px">
-        <button type="submit" class="btn btn-primary btn-sm">Guardar declaración jurada</button>
-      </div>
-    </form>
+    <button type="button" class="btn btn-ghost btn-sm" id="btnAbrirDocumento">Subir documento</button>
   </div>
 </div>
 
@@ -272,6 +273,32 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
   </form>
 </dialog>
 
+<!-- ============ modal: subir documento ============ -->
+<dialog id="dialogDocumento" style="border:none;border-radius:10px;padding:0;max-width:420px;width:90%">
+  <form action="<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/documento') ?>" method="post" enctype="multipart/form-data" style="padding:20px">
+    <?= csrf_field() ?>
+    <h3 style="margin-top:0">Subir documento</h3>
+    <p class="hint">Declaración jurada, rectificativa, CCT, constancias, recibo de pago, etc. — prueba de lo que se presentó o recibió, no lo genera el sistema.</p>
+    <div class="field">
+      <label for="documentoTipo">Tipo de documento</label>
+      <select id="documentoTipo" name="tipo_documento_id" required style="width:100%">
+        <option value="">Elegí un tipo...</option>
+        <?php foreach ($tiposDocumento as $tipo): ?>
+          <option value="<?= esc($tipo['id']) ?>"><?= esc($tipo['nombre']) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+    <div class="field" style="margin-top:10px">
+      <label for="documentoArchivo">Archivo PDF</label>
+      <input type="file" id="documentoArchivo" name="documento" accept="application/pdf" required style="width:100%">
+    </div>
+    <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="btn btn-ghost" data-cerrar-dialog="dialogDocumento">Cancelar</button>
+      <button type="submit" class="btn btn-primary">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
 <?php if ($consultasMarangatu): ?>
 <div class="card" style="margin-top:20px">
   <details>
@@ -352,18 +379,8 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     dialogPdf.showModal();
   });
   document.getElementById('btnAbrirMarangatu').addEventListener('click', () => document.getElementById('dialogMarangatu').showModal());
+  document.getElementById('btnAbrirDocumento').addEventListener('click', () => document.getElementById('dialogDocumento').showModal());
 
-  // "Reemplazar" en la declaración jurada: el form de subida arranca
-  // oculto cuando ya hay una cargada (no hace falta verlo para solo
-  // mirar/descargar la actual) y se muestra recién si el usuario pide
-  // cambiarla.
-  const btnReemplazarDdjj = document.getElementById('btnReemplazarDdjj');
-  if (btnReemplazarDdjj) {
-    btnReemplazarDdjj.addEventListener('click', () => {
-      document.getElementById('formDdjj').style.display = '';
-      btnReemplazarDdjj.closest('div').style.display = 'none';
-    });
-  }
   document.querySelectorAll('[data-cerrar-dialog]').forEach((btn) => {
     btn.addEventListener('click', () => document.getElementById(btn.dataset.cerrarDialog).close());
   });
@@ -503,6 +520,20 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
   document.querySelectorAll('.btn-eliminar-rechazado').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (! confirm('¿Eliminar definitivamente este comprobante? No se puede deshacer desde acá.')) return;
+
+      fetch(btn.dataset.url, {
+        method: 'POST',
+        headers: {
+          '<?= esc(csrf_header()) ?>': csrfInput ? csrfInput.value : '',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      }).then(() => location.reload());
+    });
+  });
+
+  document.querySelectorAll('.btn-eliminar-documento').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (! confirm('¿Eliminar este documento? No se puede deshacer desde acá.')) return;
 
       fetch(btn.dataset.url, {
         method: 'POST',
