@@ -69,6 +69,10 @@
         <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 15l3-6 3 3 3-5 3 4"/><rect x="2.5" y="2.5" width="15" height="15" rx="2.5"/></svg>
         <span class="sb-label">Integraciones</span>
       </a>
+      <a class="nav-item <?= $activeNav === 'preinscripciones-ruc' ? 'active' : '' ?>" href="<?= site_url('preinscripciones-ruc') ?>">
+        <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="7" r="3"/><path d="M4.5 17c0-3 2.5-5.5 5.5-5.5S15.5 14 15.5 17"/></svg>
+        <span class="sb-label">Preinscripciones RUC</span>
+      </a>
       <a class="nav-item <?= $activeNav === 'apariencia' ? 'active' : '' ?>" href="<?= site_url('estudio/apariencia') ?>">
         <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="6.5"/><path d="M10 3.5a6.5 6.5 0 0 1 0 13c-1.2 0-1.8-.7-1.8-1.6 0-.5.2-.8.2-1.3 0-.7-.5-1.1-1.2-1.1H6a2.5 2.5 0 0 1-2.5-2.5A6.5 6.5 0 0 1 10 3.5Z" fill="currentColor" fill-opacity=".18" stroke="none"/><circle cx="7" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="10.5" cy="6.5" r=".9" fill="currentColor" stroke="none"/><circle cx="13" cy="9" r=".9" fill="currentColor" stroke="none"/></svg>
         <span class="sb-label">Apariencia</span>

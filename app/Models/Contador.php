@@ -26,6 +26,7 @@ class Contador extends TenantModel
         'limite_clientes_override',
         'estado',
         'codigo_vinculacion',
+        'api_key_preinscripciones',
         'color',
         'color_secundario',
         'color_fondo_sidebar',
@@ -60,5 +61,19 @@ class Contador extends TenantModel
         $this->update($contadorId, ['codigo_vinculacion' => $codigo]);
 
         return $codigo;
+    }
+
+    /**
+     * Clave que la app pública factico-ruc-intake manda en el header
+     * X-Api-Key de POST preinscripciones-ruc/recibir para identificarse
+     * como este contador. Se regenera entera (no hay "varias claves por
+     * contador" como con los chats de Telegram): una sola app/estudio la usa.
+     */
+    public function generarApiKeyPreinscripciones(int $contadorId): string
+    {
+        $clave = bin2hex(random_bytes(24));
+        $this->update($contadorId, ['api_key_preinscripciones' => $clave]);
+
+        return $clave;
     }
 }

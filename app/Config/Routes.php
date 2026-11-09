@@ -59,6 +59,18 @@ $routes->group('documentos', ['filter' => 'auth'], static function ($routes) {
     $routes->get('(:num)/archivo', 'DocumentosController::archivo/$1');
 });
 
+// Pública, sin 'auth': la llama la app de Vercel factico-ruc-intake, sin
+// sesión — se identifica con el header X-Api-Key (ver
+// PreinscripcionesRucController::recibir).
+$routes->post('preinscripciones-ruc/recibir', 'PreinscripcionesRucController::recibir');
+
+$routes->group('preinscripciones-ruc', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'PreinscripcionesRucController::index');
+    $routes->get('(:num)', 'PreinscripcionesRucController::ver/$1');
+    $routes->post('(:num)/estado', 'PreinscripcionesRucController::actualizarEstado/$1');
+    $routes->get('(:num)/archivo/(:segment)', 'PreinscripcionesRucController::archivo/$1/$2');
+});
+
 // Deliberadamente SIN filtro 'auth': es el link que se comparte con el
 // contribuyente (WhatsApp, etc.) para que vea su propio PDF sin
 // necesitar una cuenta — por eso usa el hash, no el id numérico
@@ -137,6 +149,8 @@ $routes->post('bot-telegram/webhook', 'BotTelegramController::webhook');
 $routes->group('integraciones', ['filter' => 'auth'], static function ($routes) {
     $routes->get('telegram', 'IntegracionesController::telegram');
     $routes->post('telegram/generar-codigo', 'IntegracionesController::generarCodigo');
+    $routes->get('preinscripciones-ruc', 'IntegracionesController::preinscripcionesRuc');
+    $routes->post('preinscripciones-ruc/generar-clave', 'IntegracionesController::generarApiKeyPreinscripciones');
 });
 
 $routes->group('estudio', ['filter' => 'auth'], static function ($routes) {

@@ -75,7 +75,7 @@ class Filters extends BaseFilters
     public array $globals = [
         'before' => [
             // 'honeypot',
-            'csrf' => ['except' => ['bot-telegram/webhook']],
+            'csrf' => ['except' => ['bot-telegram/webhook', 'preinscripciones-ruc/recibir']],
             // 'invalidchars',
         ],
         'after' => [

@@ -27,4 +27,24 @@ class IntegracionesController extends BaseController
 
         return redirect()->to(site_url('integraciones/telegram'))->with('success', 'Código generado.');
     }
+
+    public function preinscripcionesRuc()
+    {
+        $contadorId = session()->get('contador_id');
+        $contador   = model(Contador::class)->find($contadorId);
+
+        return view('integraciones/preinscripciones_ruc', [
+            'titulo'    => 'Preinscripciones RUC',
+            'activeNav' => 'integraciones',
+            'contador'  => $contador,
+        ]);
+    }
+
+    public function generarApiKeyPreinscripciones()
+    {
+        $contadorId = session()->get('contador_id');
+        model(Contador::class)->generarApiKeyPreinscripciones($contadorId);
+
+        return redirect()->to(site_url('integraciones/preinscripciones-ruc'))->with('success', 'Clave generada.');
+    }
 }
