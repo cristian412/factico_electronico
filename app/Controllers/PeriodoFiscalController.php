@@ -308,6 +308,11 @@ class PeriodoFiscalController extends BaseController
             }
         }
 
+        $lineas[] = '';
+        $lineas[] = 'FACTICO CONTABLE';
+        $lineas[] = 'ALIAS CI 1591666';
+        $lineas[] = 'Cristian Amarilla';
+
         return implode("\n", $lineas);
     }
 
