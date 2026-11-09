@@ -46,6 +46,9 @@ class PeriodoFiscalController extends BaseController
             };
         }
 
+        $documentosPeriodo = $this->documentosDelPeriodo((int) $empresaId, $periodo);
+        $resumenIva        = $this->resumenIva($aprobados);
+
         return view('periodo_fiscal/index', [
             'titulo'        => 'Período fiscal ' . $periodo,
             'activeNav'     => 'periodo-fiscal',
@@ -55,10 +58,11 @@ class PeriodoFiscalController extends BaseController
             'aprobados'     => $aprobados,
             'rechazados'    => $rechazados,
             'resumen'       => $this->resumenGeneral($comprobantes, $pendientes, $aprobados, $rechazados),
-            'resumenIva'    => $this->resumenIva($aprobados),
+            'resumenIva'    => $resumenIva,
             'verificado'    => (bool) $this->request->getGet('verificado'),
-            'documentosPeriodo' => $this->documentosDelPeriodo((int) $empresaId, $periodo),
+            'documentosPeriodo' => $documentosPeriodo,
             'tiposDocumento'    => model(TipoDocumento::class)->where('nombre !=', 'Sin definir')->orderBy('nombre')->findAll(),
+            'textoWhatsapp'     => $this->textoWhatsapp($empresa, $periodo, $documentosPeriodo, (int) $resumenIva['neto_iva']),
             'consultasMarangatu' => model(MarangatuConsulta::class)
                 ->where('empresa_id', $empresaId)
                 ->orderBy('id', 'DESC')
@@ -262,6 +266,40 @@ class PeriodoFiscalController extends BaseController
         }
 
         return $documentos;
+    }
+
+    /**
+     * El texto que arma el botón "Copiar todo para WhatsApp" (pedido de
+     * Cristian) — detalle del período presentado + el link público
+     * (compartido/{hash}, sin login) de cada documento cargado, para
+     * mandarle todo junto al contribuyente en un solo mensaje.
+     */
+    private function textoWhatsapp(array $empresa, string $periodo, array $documentos, int $netoIva): string
+    {
+        $ruc = $empresa['ruc'] ? $empresa['ruc'] . ($empresa['dv'] ? '-' . $empresa['dv'] : '') : null;
+
+        $lineas = [
+            '*' . $empresa['razon_social'] . '*' . ($ruc ? ' - RUC ' . $ruc : ''),
+            'Período: ' . periodo_legible($periodo),
+        ];
+
+        if ($netoIva > 0) {
+            $lineas[] = 'IVA a pagar: Gs. ' . number_format($netoIva, 0, ',', '.');
+        } elseif ($netoIva < 0) {
+            $lineas[] = 'Saldo a favor: Gs. ' . number_format(abs($netoIva), 0, ',', '.');
+        } else {
+            $lineas[] = 'IVA del período: Gs. 0';
+        }
+
+        if ($documentos) {
+            $lineas[] = '';
+            $lineas[] = 'Documentos presentados:';
+            foreach ($documentos as $doc) {
+                $lineas[] = '- ' . $doc['tipo'] . ': ' . site_url('documentos/compartido/' . $doc['hash']);
+            }
+        }
+
+        return implode("\n", $lineas);
     }
 
     /** Período "AAAA-MM" -> [primer día, último día] en formato DD/MM/YYYY (lo que pide Marangatú, máx. 1 mes de rango). */

@@ -59,6 +59,12 @@ $routes->group('documentos', ['filter' => 'auth'], static function ($routes) {
     $routes->get('(:num)/archivo', 'DocumentosController::archivo/$1');
 });
 
+// Deliberadamente SIN filtro 'auth': es el link que se comparte con el
+// contribuyente (WhatsApp, etc.) para que vea su propio PDF sin
+// necesitar una cuenta — por eso usa el hash, no el id numérico
+// predecible. Ver DocumentosController::compartido().
+$routes->get('documentos/compartido/(:segment)', 'DocumentosController::compartido/$1');
+
 $routes->group('empresas/(:num)/cuentas', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'CuentaContableController::index/$1');
     $routes->post('plantilla', 'CuentaContableController::cargarPlantilla/$1');

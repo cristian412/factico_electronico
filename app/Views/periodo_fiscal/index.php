@@ -124,6 +124,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
                 </td>
                 <td style="color:var(--ink-500);font-size:13px"><?= $doc['observacion'] ? esc($doc['observacion']) : '—' ?></td>
                 <td style="white-space:nowrap;text-align:right">
+                  <button type="button" class="btn btn-ghost btn-sm btn-copiar-link-documento" data-url="<?= esc(site_url('documentos/compartido/' . $doc['hash'])) ?>">Copiar link</button>
                   <a href="<?= site_url('documentos/' . $doc['id'] . '/archivo') ?>" target="_blank" class="btn btn-ghost btn-sm">Ver PDF</a>
                   <button type="button" class="btn btn-ghost btn-sm btn-eliminar-documento" style="color:var(--danger-600)" data-url="<?= site_url('documentos/' . $doc['id'] . '/eliminar') ?>">Eliminar</button>
                 </td>
@@ -135,7 +136,12 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     <?php else: ?>
       <p class="hint" style="margin:0 0 14px">Todavía no se cargó ningún documento para este período (declaración jurada, rectificativa, CCT, constancias, recibo de pago...).</p>
     <?php endif; ?>
-    <button type="button" class="btn btn-ghost btn-sm" id="btnAbrirDocumento">Subir documento</button>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <button type="button" class="btn btn-ghost btn-sm" id="btnAbrirDocumento">Subir documento</button>
+      <?php if ($documentosPeriodo): ?>
+        <button type="button" class="btn btn-sm" id="btnCopiarWhatsapp" style="background:#25D366;color:#fff" data-texto="<?= esc($textoWhatsapp, 'attr') ?>">📋 Copiar todo para WhatsApp</button>
+      <?php endif; ?>
+    </div>
   </div>
 </div>
 
@@ -552,6 +558,45 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
       }).then(() => location.reload());
     });
   });
+
+  // copia al portapapeles + feedback visual en el botón (vuelve solo al
+  // texto original, para poder copiar más de uno sin recargar la página).
+  function copiarAlPortapapeles(btn, texto, textoOk) {
+    const avisar = () => {
+      const original = btn.textContent;
+      btn.textContent = textoOk;
+      setTimeout(() => { btn.textContent = original; }, 1800);
+    };
+
+    // navigator.clipboard necesita contexto seguro (https) y puede no
+    // estar disponible/permitido — con un <textarea> oculto +
+    // execCommand('copy') funciona igual en esos casos.
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(texto).then(avisar).catch(() => copiarConTextarea(texto, avisar));
+    } else {
+      copiarConTextarea(texto, avisar);
+    }
+  }
+
+  function copiarConTextarea(texto, alTerminar) {
+    const area = document.createElement('textarea');
+    area.value = texto;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand('copy'); alTerminar(); } catch (err) { /* nada más que hacer acá */ }
+    document.body.removeChild(area);
+  }
+
+  document.querySelectorAll('.btn-copiar-link-documento').forEach((btn) => {
+    btn.addEventListener('click', () => copiarAlPortapapeles(btn, btn.dataset.url, '✅ Copiado'));
+  });
+
+  const btnCopiarWhatsapp = document.getElementById('btnCopiarWhatsapp');
+  if (btnCopiarWhatsapp) {
+    btnCopiarWhatsapp.addEventListener('click', () => copiarAlPortapapeles(btnCopiarWhatsapp, btnCopiarWhatsapp.dataset.texto, '✅ Copiado'));
+  }
 })();
 </script>
 <?= $this->endSection() ?>

@@ -31,3 +31,17 @@ if (! function_exists('slug_archivo')) {
         return strtoupper(trim((string) $limpio, '_'));
     }
 }
+
+if (! function_exists('periodo_legible')) {
+    /** "2026-10" -> "Octubre 2026". Si no matchea el formato esperado, devuelve el período tal cual vino. */
+    function periodo_legible(string $periodo): string
+    {
+        $meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'setiembre', 'octubre', 'noviembre', 'diciembre'];
+
+        if (! preg_match('/^(\d{4})-(\d{2})$/', $periodo, $m) || ! isset($meses[(int) $m[2] - 1])) {
+            return $periodo;
+        }
+
+        return ucfirst($meses[(int) $m[2] - 1]) . ' ' . $m[1];
+    }
+}

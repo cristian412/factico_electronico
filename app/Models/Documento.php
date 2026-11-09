@@ -18,6 +18,7 @@ class Documento extends TenantModel
         'periodo',
         'observacion',
         'archivo',
+        'hash',
     ];
 
     protected $useTimestamps = true;
@@ -25,5 +26,15 @@ class Documento extends TenantModel
     protected $createdField  = 'created_at';
     protected $updatedField  = 'updated_at';
 
-    protected $beforeInsert = ['setTenantOnInsert'];
+    protected $beforeInsert = ['setTenantOnInsert', 'generarHash'];
+
+    /** El link público (/documentos/compartido/{hash}) usa esto en vez del id, que es predecible. */
+    protected function generarHash(array $row): array
+    {
+        if (empty($row['data']['hash'])) {
+            $row['data']['hash'] = bin2hex(random_bytes(16));
+        }
+
+        return $row;
+    }
 }

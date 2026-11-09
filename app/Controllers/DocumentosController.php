@@ -215,6 +215,32 @@ class DocumentosController extends CrudController
         return $this->servirArchivoCacheado($ruta, 'application/pdf', $this->nombreArchivoDescarga($fila));
     }
 
+    /**
+     * Mismo PDF que archivo(), pero por una ruta pública (sin 'auth' —
+     * ver Routes.php) y buscando por hash en vez de id: es el link que
+     * se comparte con el contribuyente. Sin TenantContext activo (nadie
+     * inició sesión), TenantModel::builder() no filtra por contador_id
+     * — está bien: el hash de 128 bits ya es la única credencial que
+     * hace falta acá, matchea un solo documento sin importar de qué
+     * contador sea.
+     */
+    public function compartido($hash)
+    {
+        $fila = model(Documento::class)->where('hash', $hash)->first();
+
+        if (! $fila || empty($fila['archivo'])) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        $ruta = WRITEPATH . 'uploads/documentos/' . $fila['contador_id'] . '/' . $fila['archivo'];
+
+        if (! is_file($ruta)) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        return $this->servirArchivoCacheado($ruta, 'application/pdf', $this->nombreArchivoDescarga($fila));
+    }
+
     /** RUC-NOMBRE-PERIODOFISCAL-TIPODOCUMENTO.pdf — pedido explícito de Cristian. */
     private function nombreArchivoDescarga(array $documento): string
     {
