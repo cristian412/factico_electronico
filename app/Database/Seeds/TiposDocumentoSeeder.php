@@ -16,6 +16,7 @@ class TiposDocumentoSeeder extends Seeder
             'Constancia Declaración RG 90',
             'Constancia de Actualización de Datos',
             'Recibo de pago de Impuestos o Multas',
+            'Comunicación de Numeración utilizada y baja de documentos',
         ];
 
         foreach ($nombres as $nombre) {
