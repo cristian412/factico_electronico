@@ -55,7 +55,13 @@ abstract class BaseController extends Controller
      * corresponde, se hace al guardar el archivo (ver
      * EmpresasController::guardarLogoSiVino()).
      */
-    protected function servirArchivoCacheado(string $ruta, string $tipo)
+    /**
+     * $nombreDescarga (opcional) es el nombre con el que se guarda el
+     * archivo si el usuario hace "Guardar como" — 'inline', no
+     * 'attachment', para no cambiar el comportamiento actual de abrir
+     * en una pestaña nueva (ver "Ver PDF" en Documentos).
+     */
+    protected function servirArchivoCacheado(string $ruta, string $tipo, ?string $nombreDescarga = null)
     {
         $etag = '"' . md5_file($ruta) . '"';
 
@@ -63,11 +69,17 @@ abstract class BaseController extends Controller
             return $this->response->setStatusCode(304);
         }
 
-        return $this->response
+        $respuesta = $this->response
             ->setContentType($tipo)
             ->setHeader('Cache-Control', 'private, max-age=604800')
             ->setHeader('ETag', $etag)
             ->setBody(file_get_contents($ruta));
+
+        if ($nombreDescarga !== null) {
+            $respuesta->setHeader('Content-Disposition', 'inline; filename="' . str_replace('"', '', $nombreDescarga) . '"');
+        }
+
+        return $respuesta;
     }
 
     /** Tipo MIME por extensión para los uploads de imagen (logo, fondo de sidebar) — svg/png/webp/jpg. */

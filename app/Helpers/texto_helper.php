@@ -16,3 +16,18 @@ if (! function_exists('fecha_larga_es')) {
         );
     }
 }
+
+if (! function_exists('slug_archivo')) {
+    /** Texto -> mayúsculas sin acentos ni caracteres raros, para armar nombres de archivo descargables. */
+    function slug_archivo(string $texto): string
+    {
+        $sinAcentos = strtr($texto, [
+            'á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ñ' => 'n', 'ü' => 'u',
+            'Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U', 'Ñ' => 'N', 'Ü' => 'U',
+        ]);
+
+        $limpio = preg_replace('/[^A-Za-z0-9]+/', '_', $sinAcentos);
+
+        return strtoupper(trim((string) $limpio, '_'));
+    }
+}

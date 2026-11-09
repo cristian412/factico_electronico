@@ -212,7 +212,23 @@ class DocumentosController extends CrudController
             throw PageNotFoundException::forPageNotFound();
         }
 
-        return $this->servirArchivoCacheado($ruta, 'application/pdf');
+        return $this->servirArchivoCacheado($ruta, 'application/pdf', $this->nombreArchivoDescarga($fila));
+    }
+
+    /** RUC-NOMBRE-PERIODOFISCAL-TIPODOCUMENTO.pdf — pedido explícito de Cristian. */
+    private function nombreArchivoDescarga(array $documento): string
+    {
+        $empresa = model(Empresa::class)->find($documento['empresa_id']);
+        $tipo    = model(TipoDocumento::class)->find($documento['tipo_documento_id']);
+
+        $ruc = $empresa ? $empresa['ruc'] . ($empresa['dv'] ?: '') : '';
+
+        return implode('-', [
+            slug_archivo($ruc ?: 'SIN-RUC'),
+            slug_archivo($empresa['razon_social'] ?? 'SIN-EMPRESA'),
+            $documento['periodo'],
+            slug_archivo($tipo['nombre'] ?? 'DOCUMENTO'),
+        ]) . '.pdf';
     }
 
     private function guardarArchivo(int $id, $archivoSubido): void
