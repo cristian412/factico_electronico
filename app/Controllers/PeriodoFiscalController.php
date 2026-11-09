@@ -62,7 +62,7 @@ class PeriodoFiscalController extends BaseController
             'verificado'    => (bool) $this->request->getGet('verificado'),
             'documentosPeriodo' => $documentosPeriodo,
             'tiposDocumento'    => model(TipoDocumento::class)->where('nombre !=', 'Sin definir')->orderBy('nombre')->findAll(),
-            'textoWhatsapp'     => $this->textoWhatsapp($empresa, $periodo, $documentosPeriodo, (int) $resumenIva['neto_iva']),
+            'textoWhatsapp'     => $this->textoWhatsapp($empresa, $periodo, $documentosPeriodo, $resumenIva),
             'consultasMarangatu' => model(MarangatuConsulta::class)
                 ->where('empresa_id', $empresaId)
                 ->orderBy('id', 'DESC')
@@ -270,32 +270,41 @@ class PeriodoFiscalController extends BaseController
 
     /**
      * El texto que arma el botón "Copiar todo para WhatsApp" (pedido de
-     * Cristian) — detalle del período presentado + el link público
+     * Cristian) — detalle del período presentado (totales de Ventas y
+     * Compras, a quién le queda a favor el IVA) + el link público
      * (compartido/{hash}, sin login) de cada documento cargado, para
-     * mandarle todo junto al contribuyente en un solo mensaje.
+     * mandarle todo junto al contribuyente en un solo mensaje. Los
+     * emojis son un pedido explícito ("íconos unicode divertidos").
      */
-    private function textoWhatsapp(array $empresa, string $periodo, array $documentos, int $netoIva): string
+    private function textoWhatsapp(array $empresa, string $periodo, array $documentos, array $resumenIva): string
     {
         $ruc = $empresa['ruc'] ? $empresa['ruc'] . ($empresa['dv'] ? '-' . $empresa['dv'] : '') : null;
 
+        $totalVentas  = $resumenIva['ventas']['gravado_10'] + $resumenIva['ventas']['gravado_5'] + $resumenIva['ventas']['exento'];
+        $totalCompras = $resumenIva['compras']['gravado_10'] + $resumenIva['compras']['gravado_5'] + $resumenIva['compras']['exento'];
+        $netoIva      = (int) $resumenIva['neto_iva'];
+
         $lineas = [
-            '*' . $empresa['razon_social'] . '*' . ($ruc ? ' - RUC ' . $ruc : ''),
-            'Período: ' . periodo_legible($periodo),
+            '🏢 *' . $empresa['razon_social'] . '*' . ($ruc ? ' - RUC ' . $ruc : ''),
+            '🗓️ Período: ' . periodo_legible($periodo),
+            '',
+            '💰 Total Ventas: Gs. ' . number_format($totalVentas, 0, ',', '.'),
+            '🛒 Total Compras: Gs. ' . number_format($totalCompras, 0, ',', '.'),
         ];
 
         if ($netoIva > 0) {
-            $lineas[] = 'IVA a pagar: Gs. ' . number_format($netoIva, 0, ',', '.');
+            $lineas[] = '🏛️ IVA a favor del Fisco: Gs. ' . number_format($netoIva, 0, ',', '.');
         } elseif ($netoIva < 0) {
-            $lineas[] = 'Saldo a favor: Gs. ' . number_format(abs($netoIva), 0, ',', '.');
+            $lineas[] = '🎉 IVA a favor del Contribuyente: Gs. ' . number_format(abs($netoIva), 0, ',', '.');
         } else {
-            $lineas[] = 'IVA del período: Gs. 0';
+            $lineas[] = '⚖️ IVA del período: Gs. 0';
         }
 
         if ($documentos) {
             $lineas[] = '';
-            $lineas[] = 'Documentos presentados:';
+            $lineas[] = '📎 Documentos presentados:';
             foreach ($documentos as $doc) {
-                $lineas[] = '- ' . $doc['tipo'] . ': ' . site_url('documentos/compartido/' . $doc['hash']);
+                $lineas[] = '📄 ' . $doc['tipo'] . ': ' . site_url('documentos/compartido/' . $doc['hash']);
             }
         }
 
