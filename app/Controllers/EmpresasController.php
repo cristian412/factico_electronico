@@ -3,7 +3,9 @@
 namespace App\Controllers;
 
 use App\Controllers\Crud\CrudController;
+use App\Models\Documento;
 use App\Models\Empresa;
+use App\Models\TipoDocumento;
 use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -143,15 +145,44 @@ class EmpresasController extends CrudController
             $modelo->where('estado', $estado);
         }
 
+        $empresas         = $modelo->findAll();
+        $periodoAnterior  = date('Y-m', strtotime('first day of last month'));
+        $empresasConDj    = $this->empresasConDjPresentada($periodoAnterior);
+
+        foreach ($empresas as &$fila) {
+            $fila['dj_mes_anterior_presentada'] = in_array((int) $fila['id'], $empresasConDj, true);
+        }
+
         return view('empresas/index', [
-            'titulo'    => 'Empresas',
-            'activeNav' => 'empresas',
-            'empresas'  => $modelo->findAll(),
-            'q'         => $q,
-            'estado'    => $estado,
-            'orden'     => $orden,
-            'dir'       => $dir,
+            'titulo'          => 'Empresas',
+            'activeNav'       => 'empresas',
+            'empresas'        => $empresas,
+            'q'               => $q,
+            'estado'          => $estado,
+            'orden'           => $orden,
+            'dir'             => $dir,
+            'periodoAnterior' => $periodoAnterior,
         ]);
+    }
+
+    /**
+     * IDs de empresa que ya tienen una Declaración Jurada (o su
+     * Rectificativa — sigue contando como presentada) cargada en
+     * Documentos para el período dado. Un solo query para todo el
+     * listado, no uno por fila.
+     */
+    private function empresasConDjPresentada(string $periodo): array
+    {
+        $tipoIds = model(TipoDocumento::class)->like('nombre', 'Declaración Jurada', 'after')->findColumn('id');
+
+        if (empty($tipoIds)) {
+            return [];
+        }
+
+        return array_map('intval', model(Documento::class)
+            ->whereIn('tipo_documento_id', $tipoIds)
+            ->where('periodo', $periodo)
+            ->findColumn('empresa_id') ?? []);
     }
 
     public function nuevo()

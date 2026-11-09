@@ -68,6 +68,9 @@
       <span class="badge badge-neutral" title="Día de vencimiento IVA">
         <?= $e['iva_vto'] ? 'Vence día ' . esc($e['iva_vto']) : 'Sin vencimiento cargado' ?>
       </span>
+      <span class="badge <?= $e['dj_mes_anterior_presentada'] ? 'badge-ok' : 'badge-danger' ?>" title="Declaración Jurada de <?= esc(periodo_legible($periodoAnterior)) ?>">
+        <?= $e['dj_mes_anterior_presentada'] ? '✓ DJ ' . esc($periodoAnterior) : '✗ DJ ' . esc($periodoAnterior) ?>
+      </span>
       <?php if ($e['estado'] === 'activo'): ?>
         <span class="badge badge-ok">Activa</span>
       <?php else: ?>
