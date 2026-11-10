@@ -36,9 +36,10 @@ class PreinscripcionesRucController extends BaseController
             return $this->response->setStatusCode(401)->setJSON(['error' => 'X-Api-Key inválida']);
         }
 
-        $solicitudRaw = $this->request->getPost('solicitud');
-        $cedula       = $this->request->getFile('cedula');
-        $selfie       = $this->request->getFile('selfie');
+        $solicitudRaw     = $this->request->getPost('solicitud');
+        $contribuyenteId  = $this->request->getPost('contribuyenteId');
+        $cedula           = $this->request->getFile('cedula');
+        $selfie           = $this->request->getFile('selfie');
 
         if (! is_string($solicitudRaw) || ! $cedula || ! $cedula->isValid() || ! $selfie || ! $selfie->isValid()) {
             return $this->response->setStatusCode(400)->setJSON([
@@ -54,9 +55,16 @@ class PreinscripcionesRucController extends BaseController
         TenantContext::set((int) $contador['id']);
 
         try {
+            $contribuyenteIdValido = null;
+            if ($contribuyenteId) {
+                $contribuyente = model(\App\Models\Contribuyente::class)->find((int) $contribuyenteId);
+                $contribuyenteIdValido = $contribuyente ? (int) $contribuyente['id'] : null;
+            }
+
             $id = model(PreinscripcionRuc::class)->insert([
                 'contador_id'       => $contador['id'],
-                'estado'            => 'pendiente',
+                'contribuyente_id'  => $contribuyenteIdValido,
+                'estado'            => 'iniciado',
                 'tipo_inscripcion'  => $solicitud['tipoInscripcion'] ?? 'FISICO',
                 'tipo_documento'    => $solicitud['generales']['tipoDocumento'] ?? '',
                 'numero_documento'  => $solicitud['generales']['numeroDocumento'] ?? '',
@@ -123,12 +131,24 @@ class PreinscripcionesRucController extends BaseController
         }
 
         return view('preinscripciones_ruc/ver', [
-            'titulo'    => 'Preinscripción RUC',
-            'activeNav' => 'preinscripciones-ruc',
-            'fila'      => $fila,
-            'datos'     => json_decode($fila['datos_json'], true) ?? [],
-            'estados'   => PreinscripcionRuc::ESTADOS,
+            'titulo'       => 'Preinscripción RUC',
+            'activeNav'    => 'preinscripciones-ruc',
+            'fila'         => $fila,
+            'datos'        => json_decode($fila['datos_json'], true) ?? [],
+            'estados'      => PreinscripcionRuc::ESTADOS,
+            'pasosEnOrden' => PreinscripcionRuc::ESTADOS_EN_ORDEN,
         ]);
+    }
+
+    /** El contador revela la clave de Marangatú del contribuyente para gestionar el trámite él mismo. */
+    public function verClaveMarangatu($id)
+    {
+        $fila = model(PreinscripcionRuc::class)->find($id);
+        if (! $fila) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        return $this->response->setJSON(['clave' => model(PreinscripcionRuc::class)->verClaveMarangatu($fila)]);
     }
 
     public function actualizarEstado($id)

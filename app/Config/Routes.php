@@ -69,6 +69,17 @@ $routes->group('preinscripciones-ruc', ['filter' => 'auth'], static function ($r
     $routes->get('(:num)', 'PreinscripcionesRucController::ver/$1');
     $routes->post('(:num)/estado', 'PreinscripcionesRucController::actualizarEstado/$1');
     $routes->get('(:num)/archivo/(:segment)', 'PreinscripcionesRucController::archivo/$1/$2');
+    $routes->get('(:num)/clave-marangatu', 'PreinscripcionesRucController::verClaveMarangatu/$1');
+});
+
+// Públicas, sin 'auth': cuentas de contribuyente + panel "mis trámites" de
+// la app de Vercel — mismo esquema de X-Api-Key que preinscripciones-ruc/recibir.
+$routes->group('contribuyentes', static function ($routes) {
+    $routes->post('registrar', 'ContribuyentesController::registrar');
+    $routes->post('login', 'ContribuyentesController::login');
+    $routes->post('google', 'ContribuyentesController::google');
+    $routes->get('(:num)/tramites', 'ContribuyentesController::tramites/$1');
+    $routes->post('tramites/(:num)/clave-marangatu', 'ContribuyentesController::guardarClaveMarangatu/$1');
 });
 
 // Deliberadamente SIN filtro 'auth': es el link que se comparte con el

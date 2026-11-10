@@ -17,6 +17,26 @@ $operaciones = $datos['operaciones'] ?? [];
 </div>
 
 <div class="card" style="max-width:720px;">
+  <p class="auth-eyebrow">Avance del trámite</p>
+  <?php if ($fila['estado'] === 'rechazado') : ?>
+    <div class="alert alert-error">Rechazado<?= $fila['observacion'] ? ' — ' . esc($fila['observacion']) : '' ?></div>
+  <?php else :
+    $claves = array_keys($pasosEnOrden);
+    $indiceActual = array_search($fila['estado'], $claves, true);
+    $indiceActual = $indiceActual === false ? 0 : $indiceActual;
+  ?>
+    <div style="display:flex;gap:4px;margin-top:8px;">
+      <?php foreach ($claves as $i => $clave) : ?>
+        <div style="flex:1;height:6px;border-radius:3px;background:<?= $i <= $indiceActual ? 'var(--accent)' : 'var(--line-subtle)' ?>;" title="<?= esc($pasosEnOrden[$clave]) ?>"></div>
+      <?php endforeach; ?>
+    </div>
+    <p style="margin-top:8px;font-size:14px;color:var(--ink-soft);">
+      Paso <?= $indiceActual + 1 ?> de <?= count($claves) ?>: <b><?= esc($pasosEnOrden[$fila['estado']] ?? $fila['estado']) ?></b>
+    </p>
+  <?php endif; ?>
+</div>
+
+<div class="card" style="max-width:720px;margin-top:20px;">
   <p class="auth-eyebrow">Estado</p>
   <form method="post" action="<?= site_url('preinscripciones-ruc/' . $fila['id'] . '/estado') ?>">
     <?= csrf_field() ?>
@@ -99,6 +119,22 @@ $operaciones = $datos['operaciones'] ?? [];
     </tr>
   </table>
 </div>
+
+<?php if (! empty($fila['clave_marangatu_cifrada'])) : ?>
+<div class="card" style="max-width:720px;margin-top:20px;">
+  <p class="auth-eyebrow">Clave de Marangatú del contribuyente</p>
+  <p style="font-size:13px;color:var(--ink-soft);">Cargada por el contribuyente para que gestiones el trámite en su nombre. Se guarda cifrada; solo se descifra al pedirla acá.</p>
+  <button type="button" class="btn btn-ghost" onclick="verClaveMarangatu(<?= (int) $fila['id'] ?>)">Ver contraseña</button>
+  <p id="claveMarangatuResultado" style="font-family:monospace;margin-top:8px;"></p>
+</div>
+<script>
+async function verClaveMarangatu(id) {
+  const res = await fetch(`<?= site_url('preinscripciones-ruc') ?>/${id}/clave-marangatu`);
+  const data = await res.json();
+  document.getElementById('claveMarangatuResultado').textContent = data.clave || '(no se pudo obtener)';
+}
+</script>
+<?php endif; ?>
 
 <details style="max-width:720px;margin-top:20px;">
   <summary style="cursor:pointer;color:var(--ink-soft);">Ver JSON completo</summary>
