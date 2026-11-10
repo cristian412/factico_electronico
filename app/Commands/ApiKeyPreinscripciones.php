@@ -25,10 +25,10 @@ class ApiKeyPreinscripciones extends BaseCommand
         $model      = model(Contador::class);
 
         if (! $contadorId) {
-            $filas = $model->select('id, nombre, email, api_key_preinscripciones')->findAll();
+            $filas = $model->select('id, razon_social, email_contacto, api_key_preinscripciones')->findAll();
             foreach ($filas as $fila) {
                 $tiene = $fila['api_key_preinscripciones'] ? 'sí' : 'no';
-                CLI::write("#{$fila['id']}  {$fila['nombre']}  <{$fila['email']}>  clave: {$tiene}");
+                CLI::write("#{$fila['id']}  {$fila['razon_social']}  <{$fila['email_contacto']}>  clave: {$tiene}");
             }
 
             return;
