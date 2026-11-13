@@ -93,6 +93,99 @@ class LoteImportador
     }
 
     /**
+     * Mismo resultado que crearLote() pero a partir de varias fotos
+     * sueltas en vez de un PDF (pedido explícito de Cristian — evitar
+     * el paso de convertir todas las fotos a PDF a mano solo para
+     * poder subirlas acá). No hay PDF de origen ni DivisorPdf: cada
+     * imagen SE CONVIERTE a JPG (ver guardarComoJpeg()) y se guarda
+     * directo como "pagina-N.jpg" en la misma carpeta tmp que usa
+     * crearLote() — procesarPagina() de ahí en adelante es idéntico,
+     * no sabe ni le importa si el lote vino de un PDF o de fotos.
+     *
+     * @param list<UploadedFile> $archivosImagenes en el orden en que deben procesarse
+     *
+     * @return array{lote_id: int, total_paginas: int, paginas: list<array{id: int, numero_pagina: int}>}
+     */
+    public function crearLoteDeImagenes(array $archivosImagenes, int $empresaId, string $tipoRegistro, string $periodo): array
+    {
+        $contadorId = TenantContext::get();
+        $loteModel  = model(ComprobanteLote::class);
+
+        $loteId = $loteModel->insert([
+            'contador_id'   => $contadorId,
+            'empresa_id'    => $empresaId,
+            'tipo_registro' => $tipoRegistro,
+            'periodo'       => $periodo,
+            // sin PDF de origen que guardar — las fotos sueltas solo
+            // viven como las páginas ya convertidas en carpetaTmp.
+            'archivo'       => '',
+            'total_paginas' => 0,
+            'estado'        => 'procesando',
+        ], true);
+
+        $carpetaTmp = $this->carpetaTmpDe($loteId);
+        if (! is_dir($carpetaTmp)) {
+            mkdir($carpetaTmp, 0755, true);
+        }
+
+        $paginaModel = model(ComprobanteLotePagina::class);
+        $paginas     = [];
+
+        foreach ($archivosImagenes as $i => $archivo) {
+            $numeroPagina = $i + 1;
+            $this->guardarComoJpeg($archivo, sprintf('%s/pagina-%d.jpg', $carpetaTmp, $numeroPagina));
+
+            $paginaId = $paginaModel->insert([
+                'lote_id'       => $loteId,
+                'numero_pagina' => $numeroPagina,
+                'estado'        => 'pendiente',
+            ], true);
+
+            $paginas[] = ['id' => $paginaId, 'numero_pagina' => $numeroPagina];
+        }
+
+        $loteModel->update($loteId, ['total_paginas' => count($paginas)]);
+
+        return ['lote_id' => $loteId, 'total_paginas' => count($paginas), 'paginas' => $paginas];
+    }
+
+    /**
+     * Decodifica la foto subida (cualquier formato que entienda GD —
+     * jpg/png/webp, lo normal de una cámara o galería) y la vuelve a
+     * guardar como JPG, mismo formato/calidad que escupe DivisorPdf
+     * para las páginas de un PDF — procesarPagina() asume ese formato
+     * a secas (nombre "pagina-N.jpg" fijo).
+     */
+    private function guardarComoJpeg(UploadedFile $archivo, string $rutaDestino): void
+    {
+        $contenido = file_get_contents($archivo->getTempName());
+        $imagen    = $contenido !== false ? @imagecreatefromstring($contenido) : false;
+
+        if ($imagen === false) {
+            throw new \RuntimeException('No se pudo leer la imagen: ' . $archivo->getClientName());
+        }
+
+        // las fotos sacadas con el celular guardan la rotación real en
+        // el tag EXIF "Orientation" en vez de rotar los píxeles — GD no
+        // la aplica solo, así que sin esto las fotos tomadas en
+        // vertical le llegan de costado a la IA.
+        if (function_exists('exif_read_data')) {
+            $exif        = @exif_read_data($archivo->getTempName());
+            $orientacion = $exif['Orientation'] ?? 1;
+
+            $imagen = match ($orientacion) {
+                3       => imagerotate($imagen, 180, 0),
+                6       => imagerotate($imagen, -90, 0),
+                8       => imagerotate($imagen, 90, 0),
+                default => $imagen,
+            };
+        }
+
+        imagejpeg($imagen, $rutaDestino, 90);
+        imagedestroy($imagen);
+    }
+
+    /**
      * Procesa UNA página ya partida por crearLote(): la manda a la IA,
      * clasifica la calidad y crea el comprobante (o marca la página
      * con error). Se llama una vez por página — ver el docblock de la

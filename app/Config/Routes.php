@@ -139,6 +139,7 @@ $routes->group('empresas/(:num)', ['filter' => 'auth'], static function ($routes
 $routes->group('empresas/(:num)/periodo/(:segment)', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'PeriodoFiscalController::index/$1/$2');
     $routes->post('pdf', 'PeriodoFiscalController::subirPdf/$1/$2');
+    $routes->post('imagenes', 'PeriodoFiscalController::subirImagenes/$1/$2');
     $routes->post('lote/(:num)/pagina/(:num)', 'PeriodoFiscalController::procesarPagina/$1/$2/$3/$4');
     $routes->post('marangatu', 'PeriodoFiscalController::importarMarangatu/$1/$2');
     $routes->post('documento', 'PeriodoFiscalController::subirDocumento/$1/$2');

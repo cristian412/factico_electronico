@@ -148,6 +148,50 @@ class PeriodoFiscalController extends BaseController
         return $this->response->setJSON(['ok' => true, 'csrf_token' => csrf_hash()] + $resultado);
     }
 
+    /**
+     * AJAX: igual que subirPdf() pero a partir de varias fotos sueltas en
+     * vez de un PDF (pedido explícito de Cristian — subir varias imágenes
+     * a la vez sin tener que convertirlas todas a un PDF a mano antes).
+     * Mismo flujo de ahí en adelante: devuelve la lista de páginas y el
+     * navegador las procesa una por una con procesarPagina(), igual que
+     * con un lote armado desde PDF.
+     */
+    public function subirImagenes($empresaId, $periodo)
+    {
+        $empresa      = $this->empresaOFalla($empresaId);
+        $archivos     = $this->request->getFileMultiple('imagenes') ?? [];
+        $tipoRegistro = (string) $this->request->getPost('tipo_registro');
+
+        $archivos = array_values(array_filter($archivos, static fn ($a) => $a && $a->isValid()));
+
+        if (! $archivos) {
+            return $this->response->setStatusCode(422)->setJSON(['ok' => false, 'error' => 'Subí al menos una imagen válida.']);
+        }
+
+        foreach ($archivos as $archivo) {
+            if (! in_array(strtolower($archivo->getClientExtension()), ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                return $this->response->setStatusCode(422)->setJSON(['ok' => false, 'error' => 'Solo se aceptan imágenes JPG, PNG o WEBP (' . $archivo->getClientName() . ').']);
+            }
+        }
+
+        if (! in_array($tipoRegistro, ['ventas', 'compras', 'ingresos', 'egresos'], true)) {
+            return $this->response->setStatusCode(422)->setJSON(['ok' => false, 'error' => 'Elegí a qué libro corresponden las imágenes.']);
+        }
+
+        try {
+            $lote = (new LoteImportador())->crearLoteDeImagenes($archivos, (int) $empresa['id'], $tipoRegistro, $periodo);
+        } catch (\Throwable $e) {
+            log_message('error', 'PeriodoFiscalController::subirImagenes() ' . $e->getMessage());
+
+            return $this->response->setStatusCode(500)->setJSON(['ok' => false, 'error' => 'No se pudieron procesar las imágenes: ' . $e->getMessage()]);
+        }
+
+        // mismo motivo que en subirPdf(): el filtro CSRF ya regeneró el
+        // token para esta request, el JS necesita el nuevo valor para las
+        // siguientes llamadas a procesarPagina().
+        return $this->response->setJSON(['ok' => true, 'csrf_token' => csrf_hash()] + $lote);
+    }
+
     public function importarMarangatu($empresaId, $periodo)
     {
         $empresa = $this->empresaOFalla($empresaId);

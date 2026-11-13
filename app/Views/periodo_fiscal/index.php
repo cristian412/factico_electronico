@@ -23,6 +23,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     <input type="month" value="<?= esc($periodo) ?>" onchange="location.href = this.value ? '<?= esc($urlPeriodo('__P__')) ?>'.replace('__P__', this.value) : location.href">
     <a href="<?= esc($urlPeriodo($periodoSiguiente)) ?>" class="btn btn-ghost" title="Mes siguiente">→</a>
     <button type="button" class="btn btn-ghost" id="btnAbrirPdf">Subir PDF</button>
+    <button type="button" class="btn btn-ghost" id="btnAbrirImagenes">Subir imágenes</button>
     <button type="button" class="btn btn-primary" id="btnAbrirMarangatu">Importar Marangatú</button>
     <?php if ($registroSetHabilitado): ?>
       <a href="<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/registro-set') ?>" class="btn btn-danger" title="Descarga el .zip con el Registro SET del período (solo comprobantes aprobados y no virtuales/electrónicos)">Descargar Registro SET</a>
@@ -208,38 +209,66 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
 
 <!-- ============ modal: subir PDF ============ -->
 <dialog id="dialogPdf" style="border:none;border-radius:10px;padding:0;max-width:420px;width:90%">
-  <div id="pdfFormWrap" style="padding:20px">
-    <form id="formPdf" action="<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/pdf') ?>" method="post" enctype="multipart/form-data">
-      <?= csrf_field() ?>
-      <h3 style="margin-top:0">Subir PDF de comprobantes</h3>
-      <p class="hint">Todos los comprobantes del PDF deben ser de esta empresa, el mismo libro y este período (<?= esc($periodo) ?>). Se procesa 1 página = 1 comprobante.</p>
-      <div class="field">
-        <label for="pdfTipoRegistro">Libro</label>
-        <select id="pdfTipoRegistro" name="tipo_registro" style="width:100%">
-          <option value="compras">Compras</option>
-          <option value="ventas">Ventas</option>
-          <option value="ingresos">Ingresos</option>
-          <option value="egresos">Egresos</option>
-        </select>
-      </div>
-      <div class="field" style="margin-top:10px">
-        <label for="pdfArchivo">Archivo PDF</label>
-        <input type="file" id="pdfArchivo" name="pdf" accept="application/pdf" required style="width:100%">
-      </div>
-      <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
-        <button type="button" class="btn btn-ghost" data-cerrar-dialog="dialogPdf">Cancelar</button>
-        <button type="submit" class="btn btn-primary">Procesar</button>
-      </div>
-    </form>
-  </div>
-  <!-- estado de procesamiento en vivo (pedido explícito: un PDF de muchas
-       páginas son varias llamadas reales a IA en serie, no dejar al
-       usuario esperando sin ninguna información) -->
-  <div id="pdfProgressWrap" style="padding:20px;display:none">
+  <form id="formPdf" class="form-lote" data-url-subida="<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/pdf') ?>" style="padding:20px">
+    <?= csrf_field() ?>
+    <h3 style="margin-top:0">Subir PDF de comprobantes</h3>
+    <p class="hint">Todos los comprobantes del PDF deben ser de esta empresa, el mismo libro y este período (<?= esc($periodo) ?>). Se procesa 1 página = 1 comprobante.</p>
+    <div class="field">
+      <label for="pdfTipoRegistro">Libro</label>
+      <select id="pdfTipoRegistro" name="tipo_registro" style="width:100%">
+        <option value="compras">Compras</option>
+        <option value="ventas">Ventas</option>
+        <option value="ingresos">Ingresos</option>
+        <option value="egresos">Egresos</option>
+      </select>
+    </div>
+    <div class="field" style="margin-top:10px">
+      <label for="pdfArchivo">Archivo PDF</label>
+      <input type="file" id="pdfArchivo" name="pdf" accept="application/pdf" required style="width:100%">
+    </div>
+    <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="btn btn-ghost" data-cerrar-dialog="dialogPdf">Cancelar</button>
+      <button type="submit" class="btn btn-primary">Procesar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ============ modal: subir imágenes (varias a la vez, sin convertirlas antes a PDF) ============ -->
+<dialog id="dialogImagenes" style="border:none;border-radius:10px;padding:0;max-width:420px;width:90%">
+  <form id="formImagenes" class="form-lote" data-url-subida="<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/imagenes') ?>" style="padding:20px">
+    <?= csrf_field() ?>
+    <h3 style="margin-top:0">Subir imágenes de comprobantes</h3>
+    <p class="hint">Fotos o capturas de esta empresa, el mismo libro y este período (<?= esc($periodo) ?>) — se pueden elegir varias a la vez, se procesan en el orden en que las elegís, 1 imagen = 1 comprobante.</p>
+    <div class="field">
+      <label for="imagenesTipoRegistro">Libro</label>
+      <select id="imagenesTipoRegistro" name="tipo_registro" style="width:100%">
+        <option value="compras">Compras</option>
+        <option value="ventas">Ventas</option>
+        <option value="ingresos">Ingresos</option>
+        <option value="egresos">Egresos</option>
+      </select>
+    </div>
+    <div class="field" style="margin-top:10px">
+      <label for="imagenesArchivos">Imágenes (JPG, PNG o WEBP)</label>
+      <input type="file" id="imagenesArchivos" name="imagenes[]" accept="image/jpeg,image/png,image/webp" multiple required style="width:100%">
+    </div>
+    <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="btn btn-ghost" data-cerrar-dialog="dialogImagenes">Cancelar</button>
+      <button type="submit" class="btn btn-primary">Procesar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ============ modal: progreso del lote (compartido entre "Subir PDF" y "Subir imágenes") ============ -->
+<dialog id="dialogProgresoLote" style="border:none;border-radius:10px;padding:0;max-width:420px;width:90%">
+  <!-- estado de procesamiento en vivo (pedido explícito: un PDF/lote de
+       varias imágenes son varias llamadas reales a IA en serie, no dejar
+       al usuario esperando sin ninguna información) -->
+  <div style="padding:20px">
     <h3 style="margin-top:0">Procesando comprobantes</h3>
-    <p class="hint" id="pdfProgressTexto">Subiendo el PDF...</p>
+    <p class="hint" id="progresoLoteTexto">Subiendo...</p>
     <div style="background:var(--paper-100);border-radius:999px;height:10px;overflow:hidden;margin:14px 0">
-      <div id="pdfProgressBar" style="background:var(--accent);height:100%;width:0%;transition:width .2s ease"></div>
+      <div id="progresoLoteBar" style="background:var(--accent);height:100%;width:0%;transition:width .2s ease"></div>
     </div>
     <style>
       /* Fase de "subiendo y dividiendo": no hay % real posible (es una
@@ -247,21 +276,21 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
          de dejar la barra clavada en 0% (parece trabada, sobre todo
          ahora que dividir un PDF de varias páginas puede tardar medio
          minuto) se anima una franja en movimiento. */
-      #pdfProgressBar.is-indeterminate {
+      #progresoLoteBar.is-indeterminate {
         width: 100% !important;
         background-image: linear-gradient(90deg, var(--accent) 0%, var(--accent) 40%, rgba(255,255,255,.6) 50%, var(--accent) 60%, var(--accent) 100%);
         background-size: 220% 100%;
-        animation: pdfProgressSlide 1.15s linear infinite;
+        animation: progresoLoteSlide 1.15s linear infinite;
       }
-      @keyframes pdfProgressSlide {
+      @keyframes progresoLoteSlide {
         from { background-position: 220% 0; }
         to   { background-position: -220% 0; }
       }
     </style>
-    <p class="hint" id="pdfProgressAviso" style="color:var(--ink-400)">No cierres esta ventana hasta que termine.</p>
-    <div id="pdfResumenFinal" class="alert alert-success" style="display:none;margin-top:14px"></div>
+    <p class="hint" id="progresoLoteAviso" style="color:var(--ink-400)">No cierres esta ventana hasta que termine.</p>
+    <div id="progresoLoteResumenFinal" class="alert alert-success" style="display:none;margin-top:14px"></div>
     <div style="margin-top:16px;display:flex;justify-content:flex-end">
-      <button type="button" class="btn btn-primary" id="btnPdfListo" style="display:none">Ver resultados</button>
+      <button type="button" class="btn btn-primary" id="btnProgresoLoteListo" style="display:none">Ver resultados</button>
     </div>
   </div>
 </dialog>
@@ -374,23 +403,27 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     btn.addEventListener('click', () => window.abrirComprobanteModal(btn.dataset.url));
   });
 
-  const dialogPdf       = document.getElementById('dialogPdf');
-  const pdfFormWrap     = document.getElementById('pdfFormWrap');
-  const pdfProgressWrap = document.getElementById('pdfProgressWrap');
-  const pdfProgressTexto = document.getElementById('pdfProgressTexto');
-  const pdfProgressBar  = document.getElementById('pdfProgressBar');
-  const pdfProgressAviso = document.getElementById('pdfProgressAviso');
-  const pdfResumenFinal = document.getElementById('pdfResumenFinal');
-  const btnPdfListo     = document.getElementById('btnPdfListo');
-  const formPdf         = document.getElementById('formPdf');
-  const csrfInputGlobal = document.querySelector('input[name="<?= esc(csrf_token()) ?>"]');
+  const dialogPdf        = document.getElementById('dialogPdf');
+  const dialogImagenes   = document.getElementById('dialogImagenes');
+  const formPdf          = document.getElementById('formPdf');
+  const formImagenes     = document.getElementById('formImagenes');
+  const csrfInputGlobal  = document.querySelector('input[name="<?= esc(csrf_token()) ?>"]');
+
+  const dialogProgreso    = document.getElementById('dialogProgresoLote');
+  const progresoTexto     = document.getElementById('progresoLoteTexto');
+  const progresoBar       = document.getElementById('progresoLoteBar');
+  const progresoAviso     = document.getElementById('progresoLoteAviso');
+  const progresoResumen   = document.getElementById('progresoLoteResumenFinal');
+  const btnProgresoListo  = document.getElementById('btnProgresoLoteListo');
+  const urlPaginaBase     = '<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/lote') ?>';
 
   document.getElementById('btnAbrirPdf').addEventListener('click', () => {
-    // por si quedó a mitad de una carga anterior — siempre arranca en el formulario
     formPdf.reset();
-    pdfFormWrap.style.display = '';
-    pdfProgressWrap.style.display = 'none';
     dialogPdf.showModal();
+  });
+  document.getElementById('btnAbrirImagenes').addEventListener('click', () => {
+    formImagenes.reset();
+    dialogImagenes.showModal();
   });
   document.getElementById('btnAbrirMarangatu').addEventListener('click', () => document.getElementById('dialogMarangatu').showModal());
   document.getElementById('btnAbrirDocumento').addEventListener('click', () => document.getElementById('dialogDocumento').showModal());
@@ -399,28 +432,29 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     btn.addEventListener('click', () => document.getElementById(btn.dataset.cerrarDialog).close());
   });
 
-  // ---------- Subir PDF: sube y parte el PDF rápido (crearLote, sin IA
-  // todavía), y después procesa UNA página a la vez en orden — así se
-  // puede mostrar el progreso real en vez de una sola request larga sin
-  // ninguna información mientras corren varias llamadas a GPT-4o en serie.
-  formPdf.addEventListener('submit', (e) => {
-    e.preventDefault();
+  // ---------- Subir PDF / Subir imágenes: comparten el mismo flujo de
+  // dos pasos — subida rápida que arma el lote (crearLote()/
+  // crearLoteDeImagenes(), sin IA todavía) y después procesa UNA página
+  // a la vez en orden, así se puede mostrar el progreso real en vez de
+  // una sola request larga sin ninguna información mientras corren
+  // varias llamadas a GPT-4o en serie.
+  function subirLote(form, textoSubiendo) {
+    const dialogOrigen = form.closest('dialog');
+    const datos = new FormData(form);
 
-    const datos = new FormData(formPdf);
-    const urlBase = '<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/lote') ?>';
-
-    pdfFormWrap.style.display = 'none';
-    pdfProgressWrap.style.display = '';
-    pdfProgressAviso.style.display = '';
-    pdfResumenFinal.style.display = 'none';
-    btnPdfListo.style.display = 'none';
+    dialogOrigen.close();
+    progresoAviso.style.display = '';
+    progresoResumen.style.display = 'none';
+    btnProgresoListo.style.display = 'none';
+    progresoBar.style.width = '0%';
+    dialogProgreso.showModal();
 
     function terminarConError(mensaje) {
-      pdfProgressBar.classList.remove('is-indeterminate');
-      pdfProgressTexto.textContent = '❌ ' + mensaje;
-      pdfProgressAviso.style.display = 'none';
-      btnPdfListo.style.display = '';
-      btnPdfListo.textContent = 'Cerrar';
+      progresoBar.classList.remove('is-indeterminate');
+      progresoTexto.textContent = '❌ ' + mensaje;
+      progresoAviso.style.display = 'none';
+      btnProgresoListo.style.display = '';
+      btnProgresoListo.textContent = 'Cerrar';
     }
 
     // el filtro CSRF regenera el token en CADA request válida — con el
@@ -431,32 +465,32 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     // Por eso se trackea en esta variable, no en el DOM.
     let csrfActual = csrfInputGlobal ? csrfInputGlobal.value : '';
 
-    // "Subiendo PDF..." y "Separando PDF..." son la MISMA request al
-    // servidor (subirPdf() sube el archivo y lo divide en una sola
-    // llamada) — pero con XMLHttpRequest el navegador sí nos avisa
+    // "Subiendo..." y "Separando/preparando..." son la MISMA request al
+    // servidor (subirPdf()/subirImagenes() sube y arma el lote en una
+    // sola llamada) — pero con XMLHttpRequest el navegador sí nos avisa
     // cuándo terminaron de viajar los bytes del archivo (xhr.upload
     // 'load'), que es el momento real en que termina "subir" y arranca
-    // "separar" del lado del servidor. Con fetch() no hay ese evento.
-    pdfProgressTexto.textContent = 'Subiendo PDF...';
-    pdfProgressBar.classList.add('is-indeterminate');
+    // el trabajo del servidor. Con fetch() no hay ese evento.
+    progresoTexto.textContent = textoSubiendo;
+    progresoBar.classList.add('is-indeterminate');
 
-    const subidaPdf = new Promise((resolve, reject) => {
+    const subida = new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', formPdf.action);
+      xhr.open('POST', form.dataset.urlSubida);
       xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
 
       xhr.upload.addEventListener('progress', (ev) => {
         if (ev.lengthComputable) {
-          pdfProgressBar.classList.remove('is-indeterminate');
-          pdfProgressBar.style.width = Math.round((ev.loaded / ev.total) * 100) + '%';
-          pdfProgressTexto.textContent = `Subiendo PDF... ${Math.round((ev.loaded / ev.total) * 100)}%`;
+          progresoBar.classList.remove('is-indeterminate');
+          progresoBar.style.width = Math.round((ev.loaded / ev.total) * 100) + '%';
+          progresoTexto.textContent = `${textoSubiendo} ${Math.round((ev.loaded / ev.total) * 100)}%`;
         }
       });
       xhr.upload.addEventListener('load', () => {
-        // el archivo ya viajó entero; lo que sigue (guardarlo + partirlo
-        // en imágenes) es trabajo del servidor, sin % posible de saber.
-        pdfProgressTexto.textContent = 'Separando PDF...';
-        pdfProgressBar.classList.add('is-indeterminate');
+        // los bytes ya viajaron entero; lo que sigue (guardar + preparar
+        // las páginas) es trabajo del servidor, sin % posible de saber.
+        progresoTexto.textContent = 'Preparando comprobantes...';
+        progresoBar.classList.add('is-indeterminate');
       });
       xhr.addEventListener('load', () => {
         try {
@@ -470,29 +504,29 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
       xhr.send(datos);
     });
 
-    subidaPdf
+    subida
       .then(async (res) => {
         if (res.csrf_token) csrfActual = res.csrf_token;
 
         if (! res.ok) {
-          terminarConError(res.error || 'No se pudo procesar el PDF.');
+          terminarConError(res.error || 'No se pudo procesar la carga.');
           return;
         }
 
-        pdfProgressBar.classList.remove('is-indeterminate');
-        pdfProgressTexto.textContent = 'Procesando PDF...';
-        pdfProgressBar.style.width = '0%';
+        progresoBar.classList.remove('is-indeterminate');
+        progresoTexto.textContent = 'Procesando comprobantes...';
+        progresoBar.style.width = '0%';
 
         const total = res.total_paginas;
         const resumen = { buena: 0, mediocre: 0, mala: 0, error: 0 };
 
         for (let i = 0; i < res.paginas.length; i++) {
           const pagina = res.paginas[i];
-          pdfProgressTexto.textContent = `Procesando ${i + 1} de ${total}`;
-          pdfProgressBar.style.width = Math.round((i / total) * 100) + '%';
+          progresoTexto.textContent = `Procesando ${i + 1} de ${total}`;
+          progresoBar.style.width = Math.round((i / total) * 100) + '%';
 
           try {
-            const r2 = await fetch(urlBase + '/' + res.lote_id + '/pagina/' + pagina.id, {
+            const r2 = await fetch(urlPaginaBase + '/' + res.lote_id + '/pagina/' + pagina.id, {
               method: 'POST',
               headers: {
                 'X-Requested-With': 'XMLHttpRequest',
@@ -511,20 +545,30 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
             resumen.error++;
           }
 
-          pdfProgressBar.style.width = Math.round(((i + 1) / total) * 100) + '%';
+          progresoBar.style.width = Math.round(((i + 1) / total) * 100) + '%';
         }
 
-        pdfProgressTexto.textContent = 'Resultados';
-        pdfProgressAviso.style.display = 'none';
-        pdfResumenFinal.style.display = '';
-        pdfResumenFinal.textContent = `${total} comprobante(s) procesado(s): ${resumen.buena} buena lectura, ${resumen.mediocre} mediocre, ${resumen.mala} mala` + (resumen.error ? `, ${resumen.error} con error` : '') + '.';
-        btnPdfListo.style.display = '';
-        btnPdfListo.textContent = 'Ver resultados';
+        progresoTexto.textContent = 'Resultados';
+        progresoAviso.style.display = 'none';
+        progresoResumen.style.display = '';
+        progresoResumen.textContent = `${total} comprobante(s) procesado(s): ${resumen.buena} buena lectura, ${resumen.mediocre} mediocre, ${resumen.mala} mala` + (resumen.error ? `, ${resumen.error} con error` : '') + '.';
+        btnProgresoListo.style.display = '';
+        btnProgresoListo.textContent = 'Ver resultados';
       })
       .catch(() => terminarConError('Error de conexión.'));
+  }
+
+  formPdf.addEventListener('submit', (e) => {
+    e.preventDefault();
+    subirLote(formPdf, 'Subiendo PDF...');
   });
 
-  btnPdfListo.addEventListener('click', () => location.reload());
+  formImagenes.addEventListener('submit', (e) => {
+    e.preventDefault();
+    subirLote(formImagenes, 'Subiendo imágenes...');
+  });
+
+  btnProgresoListo.addEventListener('click', () => location.reload());
 
   // "eliminar definitivamente" (punto 3 del pedido) — reusa la ruta ya
   // existente de ComprobantesController::eliminar() (soft delete, mismo
