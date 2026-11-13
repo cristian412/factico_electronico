@@ -349,6 +349,13 @@ class CargaComprobantesController extends BaseController
         $periodo      = (string) $this->request->getGet('periodo');
         $modoEmbed    = (bool) $this->request->getGet('modal');
 
+        // "3 de 10" en la cabecera mientras se verifica uno por uno
+        // (pedido explícito de Cristian) — solo tiene sentido si este
+        // comprobante vino de una de las 3 listas del hub.
+        $posicionLista = $listaValida !== ''
+            ? $this->posicionEnLista((int) $fila['empresa_id'], $periodo, $listaValida, (int) $id)
+            : null;
+
         return view('comprobantes/cargar', [
             'titulo'              => 'Editar comprobante',
             'activeNav'           => 'comprobantes',
@@ -364,6 +371,7 @@ class CargaComprobantesController extends BaseController
             'modoVerificacion'    => $lista === 'pendiente',
             'periodoVerificacion' => $periodo,
             'modoEmbed'           => $modoEmbed,
+            'posicionLista'       => $posicionLista,
             // a dónde vuelve "Cancelar": si vino del hub de período fiscal
             // (lista+periodo), ahí mismo — nunca al listado plano genérico
             // (bug real: mandaba a /comprobantes, que adentro del modal
@@ -472,6 +480,35 @@ class CargaComprobantesController extends BaseController
             'mensaje'       => 'Comprobante rechazado.',
             'siguiente_url' => $this->siguienteEnListaOAlHub((int) $fila['empresa_id'], $periodo, 'pendiente', (int) $id, $modal),
         ]);
+    }
+
+    /**
+     * Posición (1-based) de este comprobante dentro de su lista
+     * (pendientes/aprobados/rechazados) de esta empresa+período, para
+     * mostrar "3 de 10" en la cabecera mientras se verifica uno por
+     * uno — mismo orden que el hub y que siguienteEnListaOAlHub() (id
+     * DESC: el más nuevo es la posición 1).
+     *
+     * @return array{posicion: int, total: int}
+     */
+    private function posicionEnLista(int $empresaId, string $periodo, string $estadoVerificacion, int $idActual): array
+    {
+        $comprobantes = model(Comprobante::class);
+
+        $total = $comprobantes
+            ->where('empresa_id', $empresaId)
+            ->where('periodo', $periodo)
+            ->where('estado_verificacion', $estadoVerificacion)
+            ->countAllResults();
+
+        $posicion = $comprobantes
+            ->where('empresa_id', $empresaId)
+            ->where('periodo', $periodo)
+            ->where('estado_verificacion', $estadoVerificacion)
+            ->where('id >=', $idActual)
+            ->countAllResults();
+
+        return ['posicion' => $posicion, 'total' => $total];
     }
 
     /**

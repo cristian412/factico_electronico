@@ -250,6 +250,12 @@ $dividirEnDosColumnas = static function (array $campos, string $cortarAntesDe): 
             <span class="eyebrow">Libro</span>
             <b><?= esc($libroLabels[$valores['tipo_registro']] ?? $valores['tipo_registro']) ?></b>
           </div>
+          <?php if ($posicionLista ?? null) : ?>
+            <div class="carga-empresa-activa">
+              <span class="eyebrow">En esta lista</span>
+              <b><?= esc($posicionLista['posicion']) ?> de <?= esc($posicionLista['total']) ?></b>
+            </div>
+          <?php endif; ?>
           <div class="total-preview" style="flex:1;min-width:200px">
             <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">Total (gravado 10 + 5 + exento)</span>
             <span class="monto" id="totalPreview">0</span>
