@@ -152,10 +152,10 @@ $imagenSidebarUrl = $esNueva ? null : empresa_imagen_sidebar_url($valores);
         <div class="field">
           <label for="campo_marangatu_obligacion_imputacion">Obligación destino al imputar</label>
           <select id="campo_marangatu_obligacion_imputacion" name="marangatu_obligacion_imputacion">
-            <option value="">Sin definir</option>
-            <option value="iva_general" <?= $v('marangatu_obligacion_imputacion') === 'iva_general' ? 'selected' : '' ?>>IVA General</option>
-            <option value="irp_rsp" <?= $v('marangatu_obligacion_imputacion') === 'irp_rsp' ? 'selected' : '' ?>>IRP - RSP</option>
-            <option value="ire" <?= $v('marangatu_obligacion_imputacion') === 'ire' ? 'selected' : '' ?>>IRE</option>
+            <option value="">Automático</option>
+            <option value="iva_general" <?= $v('marangatu_obligacion_imputacion') === 'iva_general' ? 'selected' : '' ?>>Sólo IVA General</option>
+            <option value="irp_rsp" <?= $v('marangatu_obligacion_imputacion') === 'irp_rsp' ? 'selected' : '' ?>>Sólo IRP-RSP</option>
+            <option value="ire" <?= $v('marangatu_obligacion_imputacion') === 'ire' ? 'selected' : '' ?>>Sólo IRE</option>
             <option value="no_imputar" <?= $v('marangatu_obligacion_imputacion') === 'no_imputar' ? 'selected' : '' ?>>No Imputar</option>
           </select>
         </div>
