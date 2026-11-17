@@ -33,11 +33,18 @@ class PeriodoFiscalController extends BaseController
             ->orderBy('id', 'DESC')
             ->findAll();
 
+        // mismo mapeo que cargar.php (ahí tipo_registro queda fijo en la
+        // cabecera del formulario) — acá hace falta como columna porque
+        // esta lista mezcla los 4 libros de un mismo período en una sola
+        // tabla (pedido explícito: "a qué libro se imputaron").
+        $libroLabels = ['ventas' => 'Ventas', 'compras' => 'Compras', 'ingresos' => 'Ingresos', 'egresos' => 'Egresos'];
+
         $pendientes = $aprobados = $rechazados = [];
         foreach ($comprobantes as $fila) {
             $fila['total_fmt']      = number_format((float) $fila['total'], 0, ',', '.') . ' Gs.';
             $fila['gravado_10_fmt'] = number_format((float) $fila['gravado_10'], 0, ',', '.');
             $fila['gravado_5_fmt']  = number_format((float) $fila['gravado_5'], 0, ',', '.');
+            $fila['libro']          = $libroLabels[$fila['tipo_registro']] ?? $fila['tipo_registro'];
             match ($fila['estado_verificacion']) {
                 'pendiente' => $pendientes[] = $fila,
                 'aprobado'  => $aprobados[]  = $fila,

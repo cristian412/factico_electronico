@@ -159,7 +159,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
 <div class="card" style="margin-bottom:20px" id="tabla-aprobados">
   <div class="card-head"><h3>Aprobados</h3><span class="tag"><?= count($aprobados) ?></span></div>
   <?= scaffold_tabla(
-      ['fecha_emision' => 'Fecha', 'razon_social' => 'Contraparte', 'numero_comprobante' => 'Comprobante', 'gravado_10_fmt' => 'Gravado 10%', 'gravado_5_fmt' => 'Gravado 5%', 'total_fmt' => 'Total', 'origen' => 'Origen'],
+      ['fecha_emision' => 'Fecha', 'razon_social' => 'Contraparte', 'numero_comprobante' => 'Comprobante', 'libro' => 'Libro', 'gravado_10_fmt' => 'Gravado 10%', 'gravado_5_fmt' => 'Gravado 5%', 'total_fmt' => 'Total', 'origen' => 'Origen'],
       $aprobados,
       static fn ($f) => site_url('comprobantes/' . $f['id'] . '/editar?lista=aprobado&periodo=' . $periodo),
       true
