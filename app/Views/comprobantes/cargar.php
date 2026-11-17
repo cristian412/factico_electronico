@@ -284,8 +284,9 @@ $dividirEnDosColumnas = static function (array $campos, string $cortarAntesDe): 
         </div>
       <?php endif; ?>
 
+      <?php $puedeAnular = ! $modoRapido && ($valores['estado'] ?? null) !== 'anulado' && ! ($modoVerificacion ?? false); ?>
       <div class="form-actions">
-        <?php if (! $modoRapido && ($valores['estado'] ?? null) !== 'anulado' && ! ($modoVerificacion ?? false)) : ?>
+        <?php if ($puedeAnular) : ?>
           <!-- <button type="button">, no <form> anidado — ya estamos dentro de #form-comprobante y HTML no permite forms adentro de forms -->
           <button type="button" class="btn btn-ghost" id="btnAnular" style="margin-right:auto;color:var(--danger-600)" data-url="<?= site_url('comprobantes/' . $valores['id'] . '/anular') ?>">Anular</button>
         <?php endif; ?>
@@ -324,6 +325,39 @@ $dividirEnDosColumnas = static function (array $campos, string $cortarAntesDe): 
       <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
         <button type="button" class="btn btn-ghost" id="btnCancelarRechazo">Cancelar</button>
         <button type="button" class="btn btn-primary" id="btnConfirmarRechazo" style="background:var(--danger-600);border-color:var(--danger-600)">Rechazar</button>
+      </div>
+    </form>
+  </dialog>
+<?php endif; ?>
+
+<?php if ($puedeAnular) : ?>
+  <!-- Mismo motivo de rechazo (ENUM motivo_rechazo) que dialogRechazo: anular
+       también deja el comprobante en estado_verificacion=rechazado (ver
+       CargaComprobantesController::anular()) para que salga de
+       Pendientes/Aprobados y pase a la lista de Rechazados del hub. -->
+  <dialog id="dialogAnulacion" style="border:none;border-radius:10px;padding:0;max-width:420px;width:90%">
+    <form method="dialog" style="padding:20px">
+      <h3 style="margin-top:0">Anular comprobante</h3>
+      <p style="margin-top:0;color:var(--ink-500);font-size:13px">Si tiene un asiento generado, se revierte.</p>
+      <div class="field">
+        <label for="campoMotivoAnulacion">Motivo</label>
+        <select id="campoMotivoAnulacion" style="width:100%">
+          <option value="mal_escaneado">Mal escaneado</option>
+          <option value="ilegible">Ilegible</option>
+          <option value="otro_cliente">Corresponde a otro cliente</option>
+          <option value="otra_empresa">Corresponde a otra empresa</option>
+          <option value="es_kude">Es un KUDE</option>
+          <option value="comprobante_defectuoso">Comprobante defectuoso</option>
+          <option value="otro">Otro motivo</option>
+        </select>
+      </div>
+      <div class="field" style="margin-top:10px">
+        <label for="campoDetalleAnulacion">Detalle (opcional, obligatorio si es "Otro motivo")</label>
+        <textarea id="campoDetalleAnulacion" style="width:100%" rows="2"></textarea>
+      </div>
+      <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" class="btn btn-ghost" id="btnCancelarAnulacion">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmarAnulacion" style="background:var(--danger-600);border-color:var(--danger-600)">Anular</button>
       </div>
     </form>
   </dialog>
@@ -465,17 +499,60 @@ $dividirEnDosColumnas = static function (array $campos, string $cortarAntesDe): 
   }
 
   // "Anular" no es un <form> anidado (no se puede, ya estamos dentro de
-  // #form-comprobante) — un fetch normal con el mismo token CSRF del
-  // form principal.
+  // #form-comprobante) — mismo patrón que btnRechazar: pide motivo en un
+  // <dialog> propio y hace un fetch directo con el token CSRF del form
+  // principal. El endpoint también deja estado_verificacion=rechazado,
+  // así que navegamos al siguiente comprobante de la lista de la que
+  // vino (o al hub si no quedan más), igual que btnRechazar.
   const btnAnular = document.getElementById('btnAnular');
   if (btnAnular) {
-    btnAnular.addEventListener('click', () => {
-      if (! confirm('¿Anular este comprobante? Si tiene un asiento generado, se revierte.')) return;
+    const dialogAnulacion       = document.getElementById('dialogAnulacion');
+    const campoMotivoAnulacion  = document.getElementById('campoMotivoAnulacion');
+    const campoDetalleAnulacion = document.getElementById('campoDetalleAnulacion');
+    const btnConfirmarAnulacion = document.getElementById('btnConfirmarAnulacion');
+    const btnCancelarAnulacion  = document.getElementById('btnCancelarAnulacion');
+
+    btnAnular.addEventListener('click', () => dialogAnulacion.showModal());
+    btnCancelarAnulacion.addEventListener('click', () => dialogAnulacion.close());
+
+    btnConfirmarAnulacion.addEventListener('click', () => {
+      if (campoMotivoAnulacion.value === 'otro' && ! campoDetalleAnulacion.value.trim()) {
+        alert('Contá brevemente el motivo en el detalle.');
+        return;
+      }
+
+      btnConfirmarAnulacion.disabled = true;
+
+      const datos = new URLSearchParams({
+        motivo_anulacion: campoMotivoAnulacion.value,
+        motivo_anulacion_detalle: campoDetalleAnulacion.value,
+        lista: '<?= esc($lista ?? '') ?>',
+        periodo_verificacion: '<?= esc($periodoVerificacion ?? '') ?>',
+        modal: '<?= ($modoEmbed ?? false) ? '1' : '' ?>',
+      });
 
       fetch(btnAnular.dataset.url, {
         method: 'POST',
-        headers: { '<?= esc(csrf_header()) ?>': csrfValue(), 'X-Requested-With': 'XMLHttpRequest' },
-      }).then(() => { window.location.href = '<?= site_url('comprobantes') ?>'; });
+        headers: {
+          '<?= esc(csrf_header()) ?>': csrfValue(),
+          'X-Requested-With': 'XMLHttpRequest',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: datos,
+      })
+        .then((r) => r.json())
+        .then((res) => {
+          if (! res.ok) {
+            btnConfirmarAnulacion.disabled = false;
+            alert(Object.values(res.errors || {})[0] || 'No se pudo anular.');
+            return;
+          }
+          window.location.href = res.siguiente_url;
+        })
+        .catch(() => {
+          btnConfirmarAnulacion.disabled = false;
+          alert('Error de conexión al anular.');
+        });
     });
   }
 

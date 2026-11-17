@@ -35,12 +35,12 @@ $routes->group('empresas', ['filter' => 'auth'], static function ($routes) {
 $routes->group('comprobantes', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'ComprobantesController::index');
     $routes->post('(:num)/eliminar', 'ComprobantesController::eliminar/$1');
-    $routes->post('(:num)/anular', 'ComprobantesController::anular/$1');
 
     $routes->get('nuevo', 'CargaComprobantesController::nuevo');
     $routes->post('/', 'CargaComprobantesController::crear');
     $routes->get('(:num)/editar', 'CargaComprobantesController::editar/$1');
     $routes->post('(:num)', 'CargaComprobantesController::actualizar/$1');
+    $routes->post('(:num)/anular', 'CargaComprobantesController::anular/$1');
     $routes->post('(:num)/rechazar', 'CargaComprobantesController::rechazar/$1');
     $routes->get('(:num)/foto', 'CargaComprobantesController::foto/$1');
     $routes->post('ocr', 'CargaComprobantesController::ocr');

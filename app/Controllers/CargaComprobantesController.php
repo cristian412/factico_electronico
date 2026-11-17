@@ -9,6 +9,7 @@ use App\Libraries\Comprobantes\CamposComprobante;
 use App\Libraries\Comprobantes\ConsultaContraparte;
 use App\Libraries\Ocr\OpenAiExtractor;
 use App\Libraries\Set\ValidadorTimbrado;
+use App\Models\Asiento;
 use App\Models\Comprobante;
 use App\Models\Empresa;
 use App\Models\EmpresaTimbrado;
@@ -479,6 +480,71 @@ class CargaComprobantesController extends BaseController
             'ok'            => true,
             'mensaje'       => 'Comprobante rechazado.',
             'siguiente_url' => $this->siguienteEnListaOAlHub((int) $fila['empresa_id'], $periodo, 'pendiente', (int) $id, $modal),
+        ]);
+    }
+
+    /**
+     * "Anular Factura" de Starsoft — a diferencia de eliminar() (CRUD
+     * genérico en ComprobantesController, borra el comprobante en sí),
+     * esto deja el comprobante como está pero revierte su asiento: lo
+     * soft-elimina (Asiento ya usa useSoftDeletes, y los 4 reportes de
+     * LibrosContablesController ya filtran deleted_at IS NULL) y marca
+     * estado=anulado para que no se regenere solo la próxima vez que se
+     * edite y guarde el comprobante.
+     *
+     * Vive acá (no en ComprobantesController, donde estaba antes) y pide
+     * motivo igual que rechazar() — "estado" (cargado/anulado/...) y
+     * "estado_verificacion" (pendiente/aprobado/rechazado) son
+     * ortogonales por diseño (ver AddVerificacionAComprobantes), pero un
+     * comprobante anulado tiene que dejar de contar para IVA y salir de
+     * Pendientes/Aprobados en el hub — por eso anular también deja
+     * estado_verificacion=rechazado, con el mismo motivo_rechazo que
+     * usa la lista de Rechazados (bug real reportado: sin esto, el
+     * comprobante anulado seguía apareciendo en su lista de siempre).
+     */
+    public function anular($id)
+    {
+        $fila = model(Comprobante::class)->find($id);
+
+        if (! $fila) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        if ($fila['estado'] === 'anulado') {
+            return $this->response->setStatusCode(422)->setJSON(['ok' => false, 'errors' => ['motivo_anulacion' => 'Ese comprobante ya está anulado.']]);
+        }
+
+        $motivosValidos = ['mal_escaneado', 'ilegible', 'otro_cliente', 'otra_empresa', 'es_kude', 'comprobante_defectuoso', 'otro'];
+        $motivo         = (string) $this->request->getPost('motivo_anulacion');
+        $detalle        = (string) $this->request->getPost('motivo_anulacion_detalle');
+        $lista          = (string) $this->request->getPost('lista');
+        $periodo        = (string) $this->request->getPost('periodo_verificacion');
+        $modal          = (bool) $this->request->getPost('modal');
+
+        if (! in_array($motivo, $motivosValidos, true)) {
+            return $this->response->setStatusCode(422)->setJSON(['ok' => false, 'errors' => ['motivo_anulacion' => 'Elegí un motivo de anulación.']]);
+        }
+
+        if ($fila['asiento_id']) {
+            model(Asiento::class)->delete($fila['asiento_id']);
+        }
+
+        model(Comprobante::class)->skipValidation(true)->update($id, [
+            'estado'                 => 'anulado',
+            'asiento_id'             => null,
+            'estado_verificacion'    => 'rechazado',
+            'motivo_rechazo'         => $motivo,
+            'motivo_rechazo_detalle' => $detalle !== '' ? $detalle : null,
+        ]);
+
+        $listaOrigen = in_array($lista, self::LISTAS_VALIDAS, true) ? $lista : '';
+
+        return $this->response->setJSON([
+            'ok'            => true,
+            'mensaje'       => 'Comprobante anulado' . ($fila['asiento_id'] ? ' y su asiento contable revertido.' : '.'),
+            'siguiente_url' => $listaOrigen !== ''
+                ? $this->siguienteEnListaOAlHub((int) $fila['empresa_id'], $periodo, $listaOrigen, (int) $id, $modal)
+                : site_url('comprobantes'),
         ]);
     }
 
