@@ -212,7 +212,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
   <form id="formPdf" class="form-lote" data-url-subida="<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/pdf') ?>" style="padding:20px">
     <?= csrf_field() ?>
     <h3 style="margin-top:0">Subir PDF de comprobantes</h3>
-    <p class="hint">Todos los comprobantes del PDF deben ser de esta empresa, el mismo libro y este período (<?= esc($periodo) ?>). Se procesa 1 página = 1 comprobante.</p>
+    <p class="hint">Todos los comprobantes del PDF deben ser de esta empresa, el mismo libro y este período (<?= esc($periodo) ?>). Se procesa 1 página = 1 comprobante. Si cada página del PDF tiene DOS comprobantes chicos lado a lado, metele <code>x2</code> en cualquier parte del nombre del archivo (<code>x2escaneos.pdf</code>, <code>escaneos-x2.pdf</code>, da igual dónde) y cada página se parte sola por la mitad en dos.</p>
     <div class="field">
       <label for="pdfTipoRegistro">Libro</label>
       <select id="pdfTipoRegistro" name="tipo_registro" style="width:100%">
@@ -238,7 +238,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
   <form id="formImagenes" class="form-lote" data-url-subida="<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/imagenes') ?>" style="padding:20px">
     <?= csrf_field() ?>
     <h3 style="margin-top:0">Subir imágenes de comprobantes</h3>
-    <p class="hint">Fotos o capturas de esta empresa, el mismo libro y este período (<?= esc($periodo) ?>) — se pueden elegir varias a la vez, se procesan en el orden en que las elegís, 1 imagen = 1 comprobante.</p>
+    <p class="hint">Fotos o capturas de esta empresa, el mismo libro y este período (<?= esc($periodo) ?>) — se pueden elegir varias a la vez, se procesan en el orden en que las elegís, 1 imagen = 1 comprobante. Si una foto tiene DOS comprobantes chicos lado a lado, metele <code>x2</code> en cualquier parte del nombre antes de elegirla (<code>x2foto.jpg</code>, <code>foto-x2.jpg</code>, da igual dónde) y se parte sola por la mitad en dos.</p>
     <div class="field">
       <label for="imagenesTipoRegistro">Libro</label>
       <select id="imagenesTipoRegistro" name="tipo_registro" style="width:100%">

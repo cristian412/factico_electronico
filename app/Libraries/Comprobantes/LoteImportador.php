@@ -43,6 +43,13 @@ class LoteImportador
      * — crea el lote y una fila `comprobantes_lote_paginas` por página,
      * todas en 'pendiente'.
      *
+     * Mismo convenio "x2-" que crearLoteDeImagenes() (ver su docblock)
+     * pero aplicado a CADA página del PDF: un PDF subido como
+     * "x2-escaneos.pdf" asume que cada una de sus páginas trae dos
+     * comprobantes chicos lado a lado, y cada página partida en dos
+     * (ver duplicarPaginasPorMitadX()) termina siendo dos páginas de
+     * lote / dos comprobantes.
+     *
      * @return array{lote_id: int, total_paginas: int, paginas: list<array{id: int, numero_pagina: int}>}
      */
     public function crearLote(UploadedFile $archivoPdf, int $empresaId, string $tipoRegistro, string $periodo): array
@@ -73,6 +80,10 @@ class LoteImportador
 
         $imagenes = (new DivisorPdf())->aImagenes($rutaPdf, $carpetaTmp);
 
+        if ($this->esDobleComprobante($archivoPdf)) {
+            $imagenes = $this->duplicarPaginasPorMitadX($imagenes, $carpetaTmp);
+        }
+
         $paginaModel = model(ComprobanteLotePagina::class);
         $paginas     = [];
 
@@ -97,10 +108,19 @@ class LoteImportador
      * sueltas en vez de un PDF (pedido explícito de Cristian — evitar
      * el paso de convertir todas las fotos a PDF a mano solo para
      * poder subirlas acá). No hay PDF de origen ni DivisorPdf: cada
-     * imagen SE CONVIERTE a JPG (ver guardarComoJpeg()) y se guarda
-     * directo como "pagina-N.jpg" en la misma carpeta tmp que usa
-     * crearLote() — procesarPagina() de ahí en adelante es idéntico,
-     * no sabe ni le importa si el lote vino de un PDF o de fotos.
+     * imagen SE CONVIERTE a JPG (ver decodificarImagenCorregida()) y
+     * se guarda directo como "pagina-N.jpg" en la misma carpeta tmp
+     * que usa crearLote() — procesarPagina() de ahí en adelante es
+     * idéntico, no sabe ni le importa si el lote vino de un PDF o de
+     * fotos.
+     *
+     * Una foto con el nombre prefijado "x2-" (p. ej. "x2-factura.jpg",
+     * pedido explícito de Cristian) se parte por la mitad de su ancho
+     * (eje X) en dos mitades iguales — el caso real es una sola foto
+     * con dos comprobantes chicos puestos lado a lado — y cada mitad
+     * se procesa como una página/comprobante propio. Por eso el
+     * número de página no puede ser simplemente el índice del array:
+     * una foto puede aportar 1 página o 2.
      *
      * @param list<UploadedFile> $archivosImagenes en el orden en que deben procesarse
      *
@@ -128,20 +148,35 @@ class LoteImportador
             mkdir($carpetaTmp, 0755, true);
         }
 
-        $paginaModel = model(ComprobanteLotePagina::class);
-        $paginas     = [];
+        $paginaModel  = model(ComprobanteLotePagina::class);
+        $paginas      = [];
+        $numeroPagina = 0;
 
-        foreach ($archivosImagenes as $i => $archivo) {
-            $numeroPagina = $i + 1;
-            $this->guardarComoJpeg($archivo, sprintf('%s/pagina-%d.jpg', $carpetaTmp, $numeroPagina));
+        foreach ($archivosImagenes as $archivo) {
+            $imagen  = $this->decodificarImagenCorregida($archivo);
+            $mitades = $this->esDobleComprobante($archivo) ? $this->partirPorMitadX($imagen) : [$imagen];
 
-            $paginaId = $paginaModel->insert([
-                'lote_id'       => $loteId,
-                'numero_pagina' => $numeroPagina,
-                'estado'        => 'pendiente',
-            ], true);
+            foreach ($mitades as $mitad) {
+                $numeroPagina++;
+                imagejpeg($mitad, sprintf('%s/pagina-%d.jpg', $carpetaTmp, $numeroPagina), 90);
+                imagedestroy($mitad);
 
-            $paginas[] = ['id' => $paginaId, 'numero_pagina' => $numeroPagina];
+                $paginaId = $paginaModel->insert([
+                    'lote_id'       => $loteId,
+                    'numero_pagina' => $numeroPagina,
+                    'estado'        => 'pendiente',
+                ], true);
+
+                $paginas[] = ['id' => $paginaId, 'numero_pagina' => $numeroPagina];
+            }
+
+            // si no era "x2-", $mitades = [$imagen] (mismo recurso) y el
+            // imagedestroy() del loop de arriba ya lo liberó — destruirlo
+            // de nuevo acá sería un "supplied resource is not a valid
+            // GdImage" en versiones viejas de PHP.
+            if (! in_array($imagen, $mitades, true)) {
+                imagedestroy($imagen);
+            }
         }
 
         $loteModel->update($loteId, ['total_paginas' => count($paginas)]);
@@ -150,13 +185,112 @@ class LoteImportador
     }
 
     /**
-     * Decodifica la foto subida (cualquier formato que entienda GD —
-     * jpg/png/webp, lo normal de una cámara o galería) y la vuelve a
-     * guardar como JPG, mismo formato/calidad que escupe DivisorPdf
-     * para las páginas de un PDF — procesarPagina() asume ese formato
-     * a secas (nombre "pagina-N.jpg" fijo).
+     * "x2" en cualquier parte del nombre ORIGINAL del archivo (como lo
+     * eligió el usuario, no el nombre temporal del upload) — a
+     * propósito tan permisivo: en muchas escaneadoras escribir el
+     * guión implica ir a un panel de caracteres especiales aparte
+     * (pedido explícito de Cristian), así que no importa si va
+     * pegado, separado, al principio, al final o en el medio del
+     * nombre ("x2factura.pdf", "factura-x2.pdf", "fac-x2-tura.pdf"
+     * valen todas igual). Se mira el nombre SIN la extensión nomás
+     * por prolijidad, no porque haga falta para evitar falsos
+     * positivos — "x2" como substring es raro de encontrar de
+     * casualidad en un nombre de archivo real.
      */
-    private function guardarComoJpeg(UploadedFile $archivo, string $rutaDestino): void
+    private function esDobleComprobante(UploadedFile $archivo): bool
+    {
+        $nombre = pathinfo($archivo->getClientName(), PATHINFO_FILENAME);
+
+        return stripos($nombre, 'x2') !== false;
+    }
+
+    /**
+     * Para un PDF "x2-": parte CADA página ya rasterizada por
+     * DivisorPdf en sus dos mitades (ver partirPorMitadX()) y devuelve
+     * la nueva lista de rutas "pagina-N.jpg", ya renumerada 1..2N en
+     * el mismo orden (página 1 → sus dos mitades, página 2 → sus dos
+     * mitades, etc.).
+     *
+     * Primero escribe cada mitad con un nombre temporal (tempnam) y
+     * borra el original apenas lo usa, y recién AL FINAL renombra los
+     * temporales a "pagina-N.jpg" — si se escribiera directo con la
+     * numeración final iría pisando páginas del PDF que todavía no se
+     * leyeron (p. ej. al duplicar la página 1, el "pagina-2.jpg" nuevo
+     * coincide en nombre con el "pagina-2.jpg" original que recién se
+     * iba a leer después).
+     *
+     * @param list<string> $imagenes rutas "pagina-N.jpg" que ya escribió DivisorPdf, en orden
+     *
+     * @return list<string> nuevas rutas "pagina-N.jpg", el doble de largas
+     */
+    private function duplicarPaginasPorMitadX(array $imagenes, string $carpetaTmp): array
+    {
+        $temporales = [];
+
+        foreach ($imagenes as $rutaOriginal) {
+            $contenido = is_file($rutaOriginal) ? file_get_contents($rutaOriginal) : false;
+            $imagen    = $contenido !== false ? @imagecreatefromstring($contenido) : false;
+
+            if ($imagen === false) {
+                throw new \RuntimeException('No se pudo leer la página partida del PDF: ' . $rutaOriginal);
+            }
+
+            foreach ($this->partirPorMitadX($imagen) as $mitad) {
+                $rutaTmp = tempnam($carpetaTmp, 'x2-');
+                imagejpeg($mitad, $rutaTmp, 90);
+                imagedestroy($mitad);
+                $temporales[] = $rutaTmp;
+            }
+
+            imagedestroy($imagen);
+            @unlink($rutaOriginal);
+        }
+
+        $finales = [];
+
+        foreach ($temporales as $i => $rutaTmp) {
+            $rutaFinal = sprintf('%s/pagina-%d.jpg', $carpetaTmp, $i + 1);
+            rename($rutaTmp, $rutaFinal);
+            $finales[] = $rutaFinal;
+        }
+
+        return $finales;
+    }
+
+    /**
+     * Corta la imagen por la mitad de su ancho (eje X) — izquierda y
+     * derecha, mismo alto completo — para el caso de una foto con dos
+     * comprobantes chicos lado a lado. Si el ancho es impar, la mitad
+     * derecha se lleva el píxel de más.
+     *
+     * @return array{0: \GdImage, 1: \GdImage}
+     */
+    private function partirPorMitadX(\GdImage $imagen): array
+    {
+        $ancho       = imagesx($imagen);
+        $alto        = imagesy($imagen);
+        $anchoIzq    = intdiv($ancho, 2);
+        $anchoDer    = $ancho - $anchoIzq;
+
+        $izquierda = imagecreatetruecolor($anchoIzq, $alto);
+        imagecopy($izquierda, $imagen, 0, 0, 0, 0, $anchoIzq, $alto);
+
+        $derecha = imagecreatetruecolor($anchoDer, $alto);
+        imagecopy($derecha, $imagen, 0, 0, $anchoIzq, 0, $anchoDer, $alto);
+
+        return [$izquierda, $derecha];
+    }
+
+    /**
+     * Decodifica la foto subida (cualquier formato que entienda GD —
+     * jpg/png/webp, lo normal de una cámara o galería) y corrige su
+     * orientación EXIF — las fotos sacadas con el celular guardan la
+     * rotación real en ese tag en vez de rotar los píxeles, y GD no la
+     * aplica solo, así que sin esto las fotos tomadas en vertical le
+     * llegan de costado a la IA (y a partirPorMitadX(), de costado el
+     * "lado a lado" pasa a ser "uno arriba del otro").
+     */
+    private function decodificarImagenCorregida(UploadedFile $archivo): \GdImage
     {
         $contenido = file_get_contents($archivo->getTempName());
         $imagen    = $contenido !== false ? @imagecreatefromstring($contenido) : false;
@@ -165,10 +299,6 @@ class LoteImportador
             throw new \RuntimeException('No se pudo leer la imagen: ' . $archivo->getClientName());
         }
 
-        // las fotos sacadas con el celular guardan la rotación real en
-        // el tag EXIF "Orientation" en vez de rotar los píxeles — GD no
-        // la aplica solo, así que sin esto las fotos tomadas en
-        // vertical le llegan de costado a la IA.
         if (function_exists('exif_read_data')) {
             $exif        = @exif_read_data($archivo->getTempName());
             $orientacion = $exif['Orientation'] ?? 1;
@@ -181,6 +311,18 @@ class LoteImportador
             };
         }
 
+        return $imagen;
+    }
+
+    /**
+     * Decodifica la foto subida y la vuelve a guardar como JPG, mismo
+     * formato/calidad que escupe DivisorPdf para las páginas de un PDF
+     * — procesarPagina() asume ese formato a secas (nombre
+     * "pagina-N.jpg" fijo).
+     */
+    private function guardarComoJpeg(UploadedFile $archivo, string $rutaDestino): void
+    {
+        $imagen = $this->decodificarImagenCorregida($archivo);
         imagejpeg($imagen, $rutaDestino, 90);
         imagedestroy($imagen);
     }
