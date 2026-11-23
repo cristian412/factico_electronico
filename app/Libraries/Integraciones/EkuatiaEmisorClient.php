@@ -51,7 +51,10 @@ class EkuatiaEmisorClient
                     'monto'                 => $datos['monto'],
                     'tipo_pago'             => $datos['tipoPago'] ?? 'Transferencia',
                 ],
-                'timeout'     => 120,
+                // El servicio reintenta el login hasta 3 veces (60s c/u) antes
+                // de rendirse, asi que puede tardar bastante mas que una sola
+                // pasada -- el timeout tiene que cubrir ese peor caso.
+                'timeout'     => 280,
                 // El servicio devuelve 400/401/429/502 con un JSON {"ok":false,...}
                 // bien formado en el cuerpo -- sin esto, CURLRequest tira una
                 // excepción genérica en esos casos y se pierde el detalle real.
