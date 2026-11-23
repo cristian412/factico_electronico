@@ -56,9 +56,15 @@
 
 <div id="modalEmision" class="modal-emision" hidden>
   <div class="modal-emision-caja">
-    <div class="modal-emision-spinner"></div>
-    <p id="modalEmisionPaso">Iniciando...</p>
-    <small>Esto puede tardar varios minutos. No cierres ni recargues esta pestaña.</small>
+    <div id="modalEmisionProgreso">
+      <div class="modal-emision-spinner"></div>
+      <p id="modalEmisionPaso">Iniciando...</p>
+      <small>Esto puede tardar varios minutos. No cierres ni recargues esta pestaña.</small>
+    </div>
+    <div id="modalEmisionResultado" hidden>
+      <div id="modalEmisionIcono" class="modal-emision-icono"></div>
+      <p id="modalEmisionMensaje"></p>
+    </div>
   </div>
 </div>
 
@@ -80,6 +86,10 @@
     animation: modal-emision-girar 0.8s linear infinite;
   }
   @keyframes modal-emision-girar { to { transform: rotate(360deg); } }
+  .modal-emision-icono { font-size: 40px; line-height: 1; font-weight: 700; }
+  .modal-emision-icono.ok { color: #2c6e49; }
+  .modal-emision-icono.error { color: #b3261e; }
+  #modalEmisionResultado p { font-weight: 600; margin: 14px 0 0; }
 </style>
 
 <?= $this->endSection() ?>
@@ -88,8 +98,20 @@
 <script>
 (function () {
   var modal = document.getElementById('modalEmision');
+  var progreso = document.getElementById('modalEmisionProgreso');
   var pasoEl = document.getElementById('modalEmisionPaso');
+  var resultado = document.getElementById('modalEmisionResultado');
+  var iconoEl = document.getElementById('modalEmisionIcono');
+  var mensajeEl = document.getElementById('modalEmisionMensaje');
   var estadoUrl = '<?= site_url($ruta . '/estado-emision') ?>';
+
+  function mostrarResultado(ok, mensaje) {
+    progreso.hidden = true;
+    resultado.hidden = false;
+    iconoEl.textContent = ok ? '✓' : '✕';
+    iconoEl.className = 'modal-emision-icono ' + (ok ? 'ok' : 'error');
+    mensajeEl.textContent = mensaje;
+  }
 
   document.querySelectorAll('.form-emitir-factura').forEach(function (form) {
     form.addEventListener('submit', function (ev) {
@@ -99,8 +121,10 @@
       }
       ev.preventDefault();
 
-      modal.hidden = false;
+      progreso.hidden = false;
+      resultado.hidden = true;
       pasoEl.textContent = 'Iniciando...';
+      modal.hidden = false;
 
       var encuesta = setInterval(function () {
         fetch(estadoUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
@@ -113,10 +137,18 @@
           .catch(function () {});
       }, 2000);
 
-      fetch(form.action, { method: 'POST', body: new FormData(form) })
-        .then(function (resp) {
+      fetch(form.action, {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        body: new FormData(form),
+      })
+        .then(function (resp) { return resp.json(); })
+        .then(function (data) {
           clearInterval(encuesta);
-          window.location.href = resp.url || form.action;
+          mostrarResultado(!!data.ok, data.mensaje || (data.ok ? 'Factura emitida.' : 'No se pudo emitir la factura.'));
+          setTimeout(function () {
+            window.location.href = data.volverA || form.action;
+          }, 2500);
         })
         .catch(function () {
           clearInterval(encuesta);

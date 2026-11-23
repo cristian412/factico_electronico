@@ -122,12 +122,12 @@ class CobrosController extends CrudController
         }
 
         if (! empty($cobro['factura_emitida_en'])) {
-            return redirect()->to($volverA)->with('errors', ['factura' => 'Este cobro ya tiene una factura emitida (CDC ' . $cobro['cdc'] . ').']);
+            return $this->respuestaEmision($volverA, false, 'Este cobro ya tiene una factura emitida (CDC ' . $cobro['cdc'] . ').', $cobro['cdc']);
         }
 
         $empresa = model(Empresa::class)->find($cobro['empresa_id']);
         if (! $empresa || empty($empresa['ruc']) || empty($empresa['dv']) || empty($empresa['razon_social'])) {
-            return redirect()->to($volverA)->with('errors', ['factura' => 'La empresa de este cobro no tiene RUC, dígito verificador o razón social cargados.']);
+            return $this->respuestaEmision($volverA, false, 'La empresa de este cobro no tiene RUC, dígito verificador o razón social cargados.');
         }
 
         $resultado = (new EkuatiaEmisorClient())->emitirFactura([
@@ -145,12 +145,29 @@ class CobrosController extends CrudController
                 'factura_error'      => null,
             ]);
 
-            return redirect()->to($volverA)->with('success', 'Factura electrónica emitida. CDC: ' . ($resultado['cdc'] ?? '?'));
+            return $this->respuestaEmision($volverA, true, 'Factura electrónica emitida. CDC: ' . ($resultado['cdc'] ?? '?'), $resultado['cdc'] ?? null);
         }
 
         $this->modelo()->update($id, ['factura_error' => $resultado['error'] ?? 'Error desconocido']);
 
-        return redirect()->to($volverA)->with('errors', ['factura' => 'No se pudo emitir la factura: ' . ($resultado['error'] ?? 'error desconocido')]);
+        return $this->respuestaEmision($volverA, false, 'No se pudo emitir la factura: ' . ($resultado['error'] ?? 'error desconocido'));
+    }
+
+    /**
+     * El botón "Emitir factura" llama a esto por fetch (no un submit normal)
+     * para poder mostrar el resultado DENTRO del modal de progreso antes de
+     * recargar la lista. Si por algún motivo llega sin ese header (JS
+     * deshabilitado), cae al redirect+flash de siempre.
+     */
+    private function respuestaEmision(string $volverA, bool $ok, string $mensaje, ?string $cdc = null)
+    {
+        if ($this->request->isAJAX()) {
+            return $this->response->setJSON(['ok' => $ok, 'mensaje' => $mensaje, 'cdc' => $cdc, 'volverA' => $volverA]);
+        }
+
+        $redirect = redirect()->to($volverA);
+
+        return $ok ? $redirect->with('success', $mensaje) : $redirect->with('errors', ['factura' => $mensaje]);
     }
 
     /**
