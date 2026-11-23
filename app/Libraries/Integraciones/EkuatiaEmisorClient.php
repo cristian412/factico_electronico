@@ -51,7 +51,11 @@ class EkuatiaEmisorClient
                     'monto'                 => $datos['monto'],
                     'tipo_pago'             => $datos['tipoPago'] ?? 'Transferencia',
                 ],
-                'timeout' => 120,
+                'timeout'     => 120,
+                // El servicio devuelve 400/401/429/502 con un JSON {"ok":false,...}
+                // bien formado en el cuerpo -- sin esto, CURLRequest tira una
+                // excepción genérica en esos casos y se pierde el detalle real.
+                'http_errors' => false,
             ]);
 
             $decodificado = json_decode((string) $response->getBody(), true);
