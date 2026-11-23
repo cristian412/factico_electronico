@@ -153,6 +153,15 @@ class CobrosController extends CrudController
         return redirect()->to($volverA)->with('errors', ['factura' => 'No se pudo emitir la factura: ' . ($resultado['error'] ?? 'error desconocido')]);
     }
 
+    /**
+     * Paso actual de la emisión en curso (si hay una), consultado por JS
+     * mientras el usuario espera en la ventana de progreso.
+     */
+    public function estadoEmision()
+    {
+        return $this->response->setJSON((new EkuatiaEmisorClient())->consultarEstado());
+    }
+
     private function nombrePeriodo(string $fechaPago): string
     {
         $meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];

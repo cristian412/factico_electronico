@@ -38,7 +38,7 @@
                   <?php if (! empty($fila['factura_error'])): ?>
                     <span class="badge badge-danger" title="<?= esc($fila['factura_error']) ?>">Error</span>
                   <?php endif; ?>
-                  <form method="post" action="<?= site_url($ruta . '/' . $fila['id'] . '/emitir-factura') ?>" style="display:inline" onsubmit="return confirm('Esto emite una Factura Electrónica REAL ante la DNIT. ¿Confirmar?');">
+                  <form method="post" action="<?= site_url($ruta . '/' . $fila['id'] . '/emitir-factura') ?>" class="form-emitir-factura" style="display:inline">
                     <?= csrf_field() ?>
                     <input type="hidden" name="empresa_id" value="<?= esc($_GET['empresa_id'] ?? '') ?>">
                     <button type="submit" class="btn btn-ghost btn-sm"><?= ! empty($fila['factura_error']) ? 'Reintentar' : 'Emitir factura' ?></button>
@@ -54,4 +54,77 @@
   <?php endif; ?>
 </div>
 
+<div id="modalEmision" class="modal-emision" hidden>
+  <div class="modal-emision-caja">
+    <div class="modal-emision-spinner"></div>
+    <p id="modalEmisionPaso">Iniciando...</p>
+    <small>Esto puede tardar varios minutos. No cierres ni recargues esta pestaña.</small>
+  </div>
+</div>
+
+<style>
+  .modal-emision {
+    position: fixed; inset: 0; background: rgba(20, 22, 20, .55);
+    display: flex; align-items: center; justify-content: center; z-index: 1000;
+  }
+  .modal-emision[hidden] { display: none; }
+  .modal-emision-caja {
+    background: #fff; border-radius: 14px; padding: 32px 36px; max-width: 360px;
+    text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.25);
+  }
+  .modal-emision-caja p { font-weight: 600; margin: 16px 0 8px; }
+  .modal-emision-caja small { color: #767b76; }
+  .modal-emision-spinner {
+    width: 36px; height: 36px; margin: 0 auto; border-radius: 50%;
+    border: 4px solid rgba(0,0,0,.1); border-top-color: var(--accent, #2c6e49);
+    animation: modal-emision-girar 0.8s linear infinite;
+  }
+  @keyframes modal-emision-girar { to { transform: rotate(360deg); } }
+</style>
+
+<?= $this->endSection() ?>
+
+<?= $this->section('scripts') ?>
+<script>
+(function () {
+  var modal = document.getElementById('modalEmision');
+  var pasoEl = document.getElementById('modalEmisionPaso');
+  var estadoUrl = '<?= site_url($ruta . '/estado-emision') ?>';
+
+  document.querySelectorAll('.form-emitir-factura').forEach(function (form) {
+    form.addEventListener('submit', function (ev) {
+      if (!confirm('Esto emite una Factura Electrónica REAL ante la DNIT. ¿Confirmar?')) {
+        ev.preventDefault();
+        return;
+      }
+      ev.preventDefault();
+
+      modal.hidden = false;
+      pasoEl.textContent = 'Iniciando...';
+
+      var encuesta = setInterval(function () {
+        fetch(estadoUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (data && data.paso && data.paso !== 'inactivo') {
+              pasoEl.textContent = data.paso;
+            }
+          })
+          .catch(function () {});
+      }, 2000);
+
+      fetch(form.action, { method: 'POST', body: new FormData(form) })
+        .then(function (resp) {
+          clearInterval(encuesta);
+          window.location.href = resp.url || form.action;
+        })
+        .catch(function () {
+          clearInterval(encuesta);
+          modal.hidden = true;
+          alert('No se pudo contactar al servicio de emisión. Intentá de nuevo.');
+        });
+    });
+  });
+})();
+</script>
 <?= $this->endSection() ?>

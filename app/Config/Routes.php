@@ -154,6 +154,7 @@ $routes->group('cobros', ['filter' => 'auth'], static function ($routes) {
     $routes->post('(:num)', 'CobrosController::actualizar/$1');
     $routes->post('(:num)/eliminar', 'CobrosController::eliminar/$1');
     $routes->post('(:num)/emitir-factura', 'CobrosController::emitirFactura/$1');
+    $routes->get('estado-emision', 'CobrosController::estadoEmision');
 });
 
 // Bot de Telegram: pública, la llama Telegram directo (sin sesión, sin CSRF).

@@ -74,4 +74,29 @@ class EkuatiaEmisorClient
             return ['ok' => false, 'error' => $e->getMessage()];
         }
     }
+
+    /**
+     * Paso actual de la emision en curso (si hay una), para mostrar una
+     * ventana de progreso mientras se espera emitirFactura(). Timeout corto
+     * a proposito: esto se llama repetidas veces mientras el usuario mira
+     * la pantalla, nunca debe quedar colgado.
+     *
+     * @return array{paso:string, actualizado?:float}
+     */
+    public function consultarEstado(): array
+    {
+        try {
+            $response = $this->http->request('GET', $this->apiUrl . '/estado', [
+                'headers'     => ['X-API-Key' => $this->apiKey],
+                'timeout'     => 5,
+                'http_errors' => false,
+            ]);
+
+            $decodificado = json_decode((string) $response->getBody(), true);
+
+            return is_array($decodificado) ? $decodificado : ['paso' => 'desconocido'];
+        } catch (Throwable $e) {
+            return ['paso' => 'desconocido'];
+        }
+    }
 }
