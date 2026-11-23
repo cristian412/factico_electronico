@@ -43,12 +43,14 @@ class LoteImportador
      * — crea el lote y una fila `comprobantes_lote_paginas` por página,
      * todas en 'pendiente'.
      *
-     * Mismo convenio "x2-" que crearLoteDeImagenes() (ver su docblock)
+     * Mismo convenio "x2" que crearLoteDeImagenes() (ver su docblock)
      * pero aplicado a CADA página del PDF: un PDF subido como
      * "x2-escaneos.pdf" asume que cada una de sus páginas trae dos
      * comprobantes chicos lado a lado, y cada página partida en dos
      * (ver duplicarPaginasPorMitadX()) termina siendo dos páginas de
-     * lote / dos comprobantes.
+     * lote / dos comprobantes. "r90"/"l90" en el nombre (ver
+     * anguloRotacionManual()) rota CADA página 90° antes de partirla
+     * o no, para cuando el escaneo queda girado.
      *
      * @return array{lote_id: int, total_paginas: int, paginas: list<array{id: int, numero_pagina: int}>}
      */
@@ -79,6 +81,14 @@ class LoteImportador
         $carpetaTmp = $this->carpetaTmpDe($loteId);
 
         $imagenes = (new DivisorPdf())->aImagenes($rutaPdf, $carpetaTmp);
+
+        // rotar ANTES de partir por la mitad — si el PDF viene "r90"/
+        // "l90" Y "x2" a la vez, el "lado a lado" tiene que quedar
+        // bien orientado antes de decidir dónde cae el corte.
+        $anguloManual = $this->anguloRotacionManual($archivoPdf);
+        if ($anguloManual !== 0) {
+            $imagenes = $this->rotarPaginas($imagenes, $anguloManual);
+        }
 
         if ($this->esDobleComprobante($archivoPdf)) {
             $imagenes = $this->duplicarPaginasPorMitadX($imagenes, $carpetaTmp);
@@ -114,13 +124,15 @@ class LoteImportador
      * idéntico, no sabe ni le importa si el lote vino de un PDF o de
      * fotos.
      *
-     * Una foto con el nombre prefijado "x2-" (p. ej. "x2-factura.jpg",
-     * pedido explícito de Cristian) se parte por la mitad de su ancho
-     * (eje X) en dos mitades iguales — el caso real es una sola foto
-     * con dos comprobantes chicos puestos lado a lado — y cada mitad
-     * se procesa como una página/comprobante propio. Por eso el
-     * número de página no puede ser simplemente el índice del array:
-     * una foto puede aportar 1 página o 2.
+     * Una foto con "x2" en el nombre (en cualquier parte, ver
+     * esDobleComprobante()) se parte por la mitad de su ancho (eje X)
+     * en dos mitades iguales — el caso real es una sola foto con dos
+     * comprobantes chicos puestos lado a lado — y cada mitad se
+     * procesa como una página/comprobante propio. Por eso el número
+     * de página no puede ser simplemente el índice del array: una
+     * foto puede aportar 1 página o 2. "r90"/"l90" en el nombre (ver
+     * anguloRotacionManual()) la rota 90° antes de seguir, para
+     * cuando queda girada y el EXIF no alcanza para corregirla solo.
      *
      * @param list<UploadedFile> $archivosImagenes en el orden en que deben procesarse
      *
@@ -205,6 +217,55 @@ class LoteImportador
     }
 
     /**
+     * Mismo convenio que "x2" (substring, en cualquier parte del
+     * nombre, sin exigir guión) pero para rotar manualmente — "r90"
+     * gira 90° a la derecha, "l90" 90° a la izquierda. Pensado para
+     * cuando la imagen queda girada y el EXIF no la corrige sola (ver
+     * decodificarImagenCorregida()): un scanner no siempre graba ese
+     * tag, a diferencia de la cámara de un celular.
+     *
+     * Se usan tokens de 3 caracteres ("r90"/"l90"), no una sola letra
+     * ("r"/"l") — una letra sola aparece todo el tiempo de casualidad
+     * en cualquier nombre de archivo real, "r90"/"l90" no.
+     *
+     * @return int 0 (sin rotación) o el ángulo tal cual lo espera `imagerotate()` (-90 = 90° a la derecha/clockwise, 90 = 90° a la izquierda/counter-clockwise)
+     */
+    private function anguloRotacionManual(UploadedFile $archivo): int
+    {
+        $nombre = pathinfo($archivo->getClientName(), PATHINFO_FILENAME);
+
+        if (stripos($nombre, 'r90') !== false) {
+            return -90;
+        }
+
+        if (stripos($nombre, 'l90') !== false) {
+            return 90;
+        }
+
+        return 0;
+    }
+
+    /** Rota, en el disco, cada página ya rasterizada por DivisorPdf — para el caso de un PDF "r90"/"l90" (ver anguloRotacionManual()). */
+    private function rotarPaginas(array $imagenes, int $angulo): array
+    {
+        foreach ($imagenes as $ruta) {
+            $contenido = is_file($ruta) ? file_get_contents($ruta) : false;
+            $imagen    = $contenido !== false ? @imagecreatefromstring($contenido) : false;
+
+            if ($imagen === false) {
+                throw new \RuntimeException('No se pudo leer la página para rotarla: ' . $ruta);
+            }
+
+            $rotada = imagerotate($imagen, $angulo, 0);
+            imagedestroy($imagen);
+            imagejpeg($rotada, $ruta, 90);
+            imagedestroy($rotada);
+        }
+
+        return $imagenes;
+    }
+
+    /**
      * Para un PDF "x2-": parte CADA página ya rasterizada por
      * DivisorPdf en sus dos mitades (ver partirPorMitadX()) y devuelve
      * la nueva lista de rutas "pagina-N.jpg", ya renumerada 1..2N en
@@ -284,11 +345,14 @@ class LoteImportador
     /**
      * Decodifica la foto subida (cualquier formato que entienda GD —
      * jpg/png/webp, lo normal de una cámara o galería) y corrige su
-     * orientación EXIF — las fotos sacadas con el celular guardan la
-     * rotación real en ese tag en vez de rotar los píxeles, y GD no la
-     * aplica solo, así que sin esto las fotos tomadas en vertical le
-     * llegan de costado a la IA (y a partirPorMitadX(), de costado el
-     * "lado a lado" pasa a ser "uno arriba del otro").
+     * orientación: primero el EXIF (las fotos sacadas con el celular
+     * guardan la rotación real en ese tag en vez de rotar los
+     * píxeles, y GD no la aplica solo, así que sin esto las fotos
+     * tomadas en vertical le llegan de costado a la IA — y a
+     * partirPorMitadX(), de costado el "lado a lado" pasa a ser "uno
+     * arriba del otro") y después, si el nombre trae "r90"/"l90" (ver
+     * anguloRotacionManual()), la rotación manual que pidió el
+     * usuario encima de lo que ya corrigió el EXIF.
      */
     private function decodificarImagenCorregida(UploadedFile $archivo): \GdImage
     {
@@ -309,6 +373,11 @@ class LoteImportador
                 8       => imagerotate($imagen, 90, 0),
                 default => $imagen,
             };
+        }
+
+        $anguloManual = $this->anguloRotacionManual($archivo);
+        if ($anguloManual !== 0) {
+            $imagen = imagerotate($imagen, $anguloManual, 0);
         }
 
         return $imagen;
