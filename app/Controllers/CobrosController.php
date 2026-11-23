@@ -138,6 +138,13 @@ class CobrosController extends CrudController
             'monto'       => (int) $cobro['monto'],
         ]);
 
+        // emitirFactura() puede tardar varios minutos (login con reintentos +
+        // firma remota): confirmado en vivo que en ese lapso MySQL cierra la
+        // conexión por inactividad ("MySQL server has gone away") y el
+        // guardado de abajo fallaba. reconnect() la vuelve a abrir si hace
+        // falta.
+        db_connect()->reconnect();
+
         if ($resultado['ok'] ?? false) {
             $this->modelo()->update($id, [
                 'cdc'                => $resultado['cdc'] ?? null,
