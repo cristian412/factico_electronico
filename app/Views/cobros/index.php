@@ -38,10 +38,10 @@
                   <?php if (! empty($fila['factura_error'])): ?>
                     <span class="badge badge-danger" title="<?= esc($fila['factura_error']) ?>">Error</span>
                   <?php endif; ?>
-                  <form method="post" action="<?= site_url($ruta . '/' . $fila['id'] . '/emitir-factura') ?>" class="form-emitir-factura" style="display:inline">
+                  <form action="<?= site_url($ruta . '/' . $fila['id'] . '/emitir-factura') ?>" class="form-emitir-factura" style="display:inline" data-empresa="<?= esc($fila['empresa'] ?? '') ?>" data-monto="<?= esc((string) ($fila['monto'] ?? '')) ?>">
                     <?= csrf_field() ?>
                     <input type="hidden" name="empresa_id" value="<?= esc($_GET['empresa_id'] ?? '') ?>">
-                    <button type="submit" class="btn btn-ghost btn-sm"><?= ! empty($fila['factura_error']) ? 'Reintentar' : 'Emitir factura' ?></button>
+                    <button type="button" class="btn btn-ghost btn-sm btn-emitir-factura"><?= ! empty($fila['factura_error']) ? 'Reintentar' : 'Emitir factura' ?></button>
                   </form>
                 <?php endif; ?>
               </td>
@@ -54,108 +54,178 @@
   <?php endif; ?>
 </div>
 
-<div id="modalEmision" class="modal-emision" hidden>
-  <div class="modal-emision-caja">
-    <div id="modalEmisionProgreso">
-      <div class="modal-emision-spinner"></div>
-      <p id="modalEmisionPaso">Iniciando...</p>
-      <small>Esto puede tardar varios minutos. No cierres ni recargues esta pestaña.</small>
+<!-- ============ modal: Emitir factura electrónica (confirmación + progreso) ============ -->
+<dialog id="dialogEmitirFactura" style="border:none;border-radius:10px;padding:0;max-width:460px;width:90%">
+  <div style="padding:20px">
+    <h3 style="margin-top:0">Emitir factura electrónica</h3>
+
+    <div id="emitirFacturaIntro">
+      <p class="hint">
+        Esto emite ante la DNIT una Factura Electrónica <b>real</b> para
+        <b id="emitirFacturaEmpresa"></b> por <b id="emitirFacturaMonto"></b>. No se puede deshacer.
+      </p>
+      <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" class="btn btn-ghost" data-cerrar-dialog="dialogEmitirFactura">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmarEmitirFactura">Emitir</button>
+      </div>
     </div>
-    <div id="modalEmisionResultado" hidden>
-      <div id="modalEmisionIcono" class="modal-emision-icono"></div>
-      <p id="modalEmisionMensaje"></p>
+
+    <div id="emitirFacturaProgresoWrap" style="display:none">
+      <p class="hint" id="emitirFacturaPaso">Iniciando…</p>
+      <div style="background:var(--paper-100);border-radius:999px;height:10px;overflow:hidden;margin:14px 0">
+        <div id="emitirFacturaBarra" style="background:var(--accent);height:100%;width:0%;transition:width .4s ease"></div>
+      </div>
+      <p class="hint" style="color:var(--ink-400)">No cierres ni recargues esta pestaña.</p>
+    </div>
+
+    <div id="emitirFacturaResultadoWrap" style="display:none;text-align:center">
+      <div id="emitirFacturaIcono" style="font-size:40px;line-height:1;font-weight:700"></div>
+      <p id="emitirFacturaMensaje" style="font-weight:600;margin:14px 0 4px"></p>
+      <div id="emitirFacturaCdcWrap" style="display:none;margin:10px 0">
+        <code id="emitirFacturaCdc" style="display:block;word-break:break-all;background:var(--paper-100);border-radius:var(--radius-s);padding:8px 10px;font-size:12.5px"></code>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCopiarCdc" style="margin-top:8px">Copiar CDC</button>
+      </div>
+      <div style="margin-top:16px;display:flex;gap:8px;justify-content:center">
+        <button type="button" class="btn btn-primary" id="btnCerrarResultadoEmision">Cerrar</button>
+      </div>
     </div>
   </div>
-</div>
-
-<style>
-  .modal-emision {
-    position: fixed; inset: 0; background: rgba(20, 22, 20, .55);
-    display: flex; align-items: center; justify-content: center; z-index: 1000;
-  }
-  .modal-emision[hidden] { display: none; }
-  .modal-emision-caja {
-    background: #fff; border-radius: 14px; padding: 32px 36px; max-width: 360px;
-    text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.25);
-  }
-  .modal-emision-caja p { font-weight: 600; margin: 16px 0 8px; }
-  .modal-emision-caja small { color: #767b76; }
-  .modal-emision-spinner {
-    width: 36px; height: 36px; margin: 0 auto; border-radius: 50%;
-    border: 4px solid rgba(0,0,0,.1); border-top-color: var(--accent, #2c6e49);
-    animation: modal-emision-girar 0.8s linear infinite;
-  }
-  @keyframes modal-emision-girar { to { transform: rotate(360deg); } }
-  .modal-emision-icono { font-size: 40px; line-height: 1; font-weight: 700; }
-  .modal-emision-icono.ok { color: #2c6e49; }
-  .modal-emision-icono.error { color: #b3261e; }
-  #modalEmisionResultado p { font-weight: 600; margin: 14px 0 0; }
-</style>
+</dialog>
 
 <?= $this->endSection() ?>
 
 <?= $this->section('scripts') ?>
 <script>
 (function () {
-  var modal = document.getElementById('modalEmision');
-  var progreso = document.getElementById('modalEmisionProgreso');
-  var pasoEl = document.getElementById('modalEmisionPaso');
-  var resultado = document.getElementById('modalEmisionResultado');
-  var iconoEl = document.getElementById('modalEmisionIcono');
-  var mensajeEl = document.getElementById('modalEmisionMensaje');
-  var estadoUrl = '<?= site_url($ruta . '/estado-emision') ?>';
+  // Mismo orden de pasos que reporta el microservicio ekuatia-emisor-v2
+  // (ver ESTADO/set_estado en su app.py) -- se usa solo para calcular
+  // "paso X de N" en la barra de progreso, el texto real sigue viniendo
+  // tal cual del servicio.
+  var PASOS = [
+    "Iniciando...",
+    "Iniciando sesión en e-Kuatia'i...",
+    'Generando el documento electrónico...',
+    'Firmando electrónicamente (Servicios de Identidad + PIN remoto)...',
+    'Guardando el documento firmado...',
+  ];
 
-  function mostrarResultado(ok, mensaje) {
-    progreso.hidden = true;
-    resultado.hidden = false;
-    iconoEl.textContent = ok ? '✓' : '✕';
-    iconoEl.className = 'modal-emision-icono ' + (ok ? 'ok' : 'error');
-    mensajeEl.textContent = mensaje;
+  var dialog       = document.getElementById('dialogEmitirFactura');
+  var intro        = document.getElementById('emitirFacturaIntro');
+  var progresoWrap = document.getElementById('emitirFacturaProgresoWrap');
+  var resultadoWrap = document.getElementById('emitirFacturaResultadoWrap');
+  var empresaEl    = document.getElementById('emitirFacturaEmpresa');
+  var montoEl      = document.getElementById('emitirFacturaMonto');
+  var pasoEl       = document.getElementById('emitirFacturaPaso');
+  var barra        = document.getElementById('emitirFacturaBarra');
+  var iconoEl      = document.getElementById('emitirFacturaIcono');
+  var mensajeEl    = document.getElementById('emitirFacturaMensaje');
+  var cdcWrap      = document.getElementById('emitirFacturaCdcWrap');
+  var cdcEl        = document.getElementById('emitirFacturaCdc');
+  var btnConfirmar = document.getElementById('btnConfirmarEmitirFactura');
+  var btnCerrar    = document.getElementById('btnCerrarResultadoEmision');
+  var btnCopiar    = document.getElementById('btnCopiarCdc');
+  var estadoUrl    = '<?= site_url($ruta . '/estado-emision') ?>';
+
+  var formActivo = null;
+
+  function mostrarPaso(texto) {
+    pasoEl.textContent = texto;
+    var idx = PASOS.indexOf(texto);
+    var pct = idx >= 0 ? Math.round(((idx + 1) / PASOS.length) * 100) : 0;
+    barra.style.width = pct + '%';
   }
 
-  document.querySelectorAll('.form-emitir-factura').forEach(function (form) {
-    form.addEventListener('submit', function (ev) {
-      if (!confirm('Esto emite una Factura Electrónica REAL ante la DNIT. ¿Confirmar?')) {
-        ev.preventDefault();
-        return;
-      }
-      ev.preventDefault();
+  function mostrarResultado(ok, mensaje, cdc) {
+    progresoWrap.style.display = 'none';
+    resultadoWrap.style.display = '';
+    iconoEl.textContent = ok ? '✓' : '✕';
+    iconoEl.style.color = ok ? 'var(--ok-600)' : 'var(--danger-600)';
+    if (cdc) {
+      // El mensaje del backend ya incluye "CDC: ..." al final -- se separa
+      // para no repetirlo, ya que el CDC se muestra aparte en su propia caja.
+      mensajeEl.textContent = mensaje.replace(/\s*CDC:\s*\S+\s*$/i, '').trim() || 'Factura electrónica emitida.';
+      cdcWrap.style.display = '';
+      cdcEl.textContent = 'CDC: ' + cdc;
+    } else {
+      mensajeEl.textContent = mensaje;
+      cdcWrap.style.display = 'none';
+    }
+  }
 
-      progreso.hidden = false;
-      resultado.hidden = true;
-      pasoEl.textContent = 'Iniciando...';
-      modal.hidden = false;
-
-      var encuesta = setInterval(function () {
-        fetch(estadoUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-          .then(function (r) { return r.json(); })
-          .then(function (data) {
-            if (data && data.paso && data.paso !== 'inactivo') {
-              pasoEl.textContent = data.paso;
-            }
-          })
-          .catch(function () {});
-      }, 2000);
-
-      fetch(form.action, {
-        method: 'POST',
-        headers: { 'X-Requested-With': 'XMLHttpRequest' },
-        body: new FormData(form),
-      })
-        .then(function (resp) { return resp.json(); })
-        .then(function (data) {
-          clearInterval(encuesta);
-          mostrarResultado(!!data.ok, data.mensaje || (data.ok ? 'Factura emitida.' : 'No se pudo emitir la factura.'));
-          setTimeout(function () {
-            window.location.href = data.volverA || form.action;
-          }, 2500);
-        })
-        .catch(function () {
-          clearInterval(encuesta);
-          modal.hidden = true;
-          alert('No se pudo contactar al servicio de emisión. Intentá de nuevo.');
-        });
+  document.querySelectorAll('.btn-emitir-factura').forEach(function (boton) {
+    boton.addEventListener('click', function () {
+      formActivo = boton.closest('form');
+      intro.style.display = '';
+      progresoWrap.style.display = 'none';
+      resultadoWrap.style.display = 'none';
+      empresaEl.textContent = formActivo.dataset.empresa || '';
+      montoEl.textContent = formActivo.dataset.monto || '';
+      dialog.showModal();
     });
+  });
+
+  document.querySelectorAll('[data-cerrar-dialog]').forEach(function (boton) {
+    boton.addEventListener('click', function () {
+      document.getElementById(boton.dataset.cerrarDialog).close();
+    });
+  });
+
+  // No dejar cerrar con Escape ni clic afuera mientras hay una emision
+  // real en curso (progresoWrap visible) -- el pedido sigue igual en el
+  // servidor aunque se cierre el dialog, pero asi evitamos que alguien
+  // pierda de vista el resultado por error.
+  dialog.addEventListener('cancel', function (ev) {
+    if (progresoWrap.style.display !== 'none') ev.preventDefault();
+  });
+
+  btnCerrar.addEventListener('click', function () {
+    dialog.close();
+    window.location.reload();
+  });
+
+  btnCopiar.addEventListener('click', function () {
+    var texto = cdcEl.textContent.replace(/^CDC:\s*/, '');
+    navigator.clipboard.writeText(texto).then(function () {
+      btnCopiar.textContent = 'Copiado';
+      setTimeout(function () { btnCopiar.textContent = 'Copiar CDC'; }, 1500);
+    });
+  });
+
+  btnConfirmar.addEventListener('click', function () {
+    if (!formActivo) return;
+    var form = formActivo;
+
+    intro.style.display = 'none';
+    resultadoWrap.style.display = 'none';
+    progresoWrap.style.display = '';
+    mostrarPaso(PASOS[0]);
+
+    var encuesta = setInterval(function () {
+      fetch(estadoUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (data && data.paso && data.paso !== 'inactivo') {
+            mostrarPaso(data.paso);
+          }
+        })
+        .catch(function () {});
+    }, 1500);
+
+    fetch(form.action, {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      body: new FormData(form),
+    })
+      .then(function (resp) { return resp.json(); })
+      .then(function (data) {
+        clearInterval(encuesta);
+        barra.style.width = '100%';
+        mostrarResultado(!!data.ok, data.mensaje || (data.ok ? 'Factura emitida.' : 'No se pudo emitir la factura.'), data.cdc);
+      })
+      .catch(function () {
+        clearInterval(encuesta);
+        mostrarResultado(false, 'No se pudo contactar al servicio de emisión. Intentá de nuevo.');
+      });
   });
 })();
 </script>
