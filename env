@@ -67,3 +67,10 @@
 #--------------------------------------------------------------------
 
 # logger.threshold = 4
+
+#--------------------------------------------------------------------
+# INTEGRACIONES (servicios externos, ver Config\Integraciones)
+#--------------------------------------------------------------------
+
+# integraciones.ekuatiaEmisorApiUrl = 'http://localhost:8080'
+# integraciones.ekuatiaEmisorApiKey = ''

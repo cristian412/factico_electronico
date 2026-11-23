@@ -17,4 +17,8 @@ class Integraciones extends BaseConfig
     public string $setApiKey     = '';
     public string $marangatuApiUrl      = 'https://factico.com.py/marangatu/api';
     public string $marangatuInternalKey = '';
+
+    /** URL y clave del servicio externo ekuatia-emisor (ver EkuatiaEmisorClient). */
+    public string $ekuatiaEmisorApiUrl = 'http://localhost:8080';
+    public string $ekuatiaEmisorApiKey = '';
 }

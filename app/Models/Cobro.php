@@ -17,6 +17,9 @@ class Cobro extends TenantModel
         'fecha_pago',
         'forma_pago_id',
         'usuario_id',
+        'cdc',
+        'factura_emitida_en',
+        'factura_error',
     ];
 
     protected $useTimestamps = true;

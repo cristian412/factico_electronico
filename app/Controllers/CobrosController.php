@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Controllers\Crud\CrudController;
+use App\Libraries\Integraciones\EkuatiaEmisorClient;
 use App\Models\Empresa;
 use App\Models\Cobro;
 use App\Models\FormaPago;
@@ -82,7 +83,7 @@ class CobrosController extends CrudController
             $fila['monto']      = number_format((float) $fila['monto'], 0, ',', '.') . ' Gs.';
         }
 
-        return view('crud/index', [
+        return view('cobros/index', [
             'titulo'        => $this->titulo,
             'activeNav'     => 'cobros',
             'empresaActiva' => $empresaId ? model(Empresa::class)->find($empresaId) : null,
@@ -104,5 +105,59 @@ class CobrosController extends CrudController
         $this->modelo()->insert($datos);
 
         return redirect()->to(site_url($this->ruta))->with('success', 'Cobro guardado.');
+    }
+
+    /**
+     * Emite la Factura Electrónica de este cobro vía el servicio externo
+     * ekuatia-emisor (login + formulario + firma remota en la DNIT). No es
+     * instantáneo — el navegador real del otro lado tarda varios segundos.
+     */
+    public function emitirFactura($id)
+    {
+        $volverA = site_url($this->ruta) . ($this->request->getPost('empresa_id') ? '?empresa_id=' . $this->request->getPost('empresa_id') : '');
+
+        $cobro = $this->modelo()->find($id);
+        if (! $cobro) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        if (! empty($cobro['factura_emitida_en'])) {
+            return redirect()->to($volverA)->with('errors', ['factura' => 'Este cobro ya tiene una factura emitida (CDC ' . $cobro['cdc'] . ').']);
+        }
+
+        $empresa = model(Empresa::class)->find($cobro['empresa_id']);
+        if (! $empresa || empty($empresa['ruc']) || empty($empresa['dv']) || empty($empresa['razon_social'])) {
+            return redirect()->to($volverA)->with('errors', ['factura' => 'La empresa de este cobro no tiene RUC, dígito verificador o razón social cargados.']);
+        }
+
+        $resultado = (new EkuatiaEmisorClient())->emitirFactura([
+            'ruc'         => $empresa['ruc'],
+            'dv'          => $empresa['dv'],
+            'razonSocial' => $empresa['razon_social'],
+            'descripcion' => 'Servicios de contabilidad - ' . $this->nombrePeriodo($cobro['fecha_pago']),
+            'monto'       => (int) $cobro['monto'],
+        ]);
+
+        if ($resultado['ok'] ?? false) {
+            $this->modelo()->update($id, [
+                'cdc'                => $resultado['cdc'] ?? null,
+                'factura_emitida_en' => date('Y-m-d H:i:s'),
+                'factura_error'      => null,
+            ]);
+
+            return redirect()->to($volverA)->with('success', 'Factura electrónica emitida. CDC: ' . ($resultado['cdc'] ?? '?'));
+        }
+
+        $this->modelo()->update($id, ['factura_error' => $resultado['error'] ?? 'Error desconocido']);
+
+        return redirect()->to($volverA)->with('errors', ['factura' => 'No se pudo emitir la factura: ' . ($resultado['error'] ?? 'error desconocido')]);
+    }
+
+    private function nombrePeriodo(string $fechaPago): string
+    {
+        $meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+        $fecha = new \DateTime($fechaPago);
+
+        return $meses[(int) $fecha->format('n') - 1] . ' ' . $fecha->format('Y');
     }
 }
