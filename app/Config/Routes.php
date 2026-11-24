@@ -157,6 +157,12 @@ $routes->group('cobros', ['filter' => 'auth'], static function ($routes) {
     $routes->get('estado-emision', 'CobrosController::estadoEmision');
 });
 
+// Deliberadamente SIN filtro 'auth': es el link que se comparte con la
+// empresa (WhatsApp, etc.) para que vea su propio PDF sin necesitar una
+// cuenta -- por eso usa el hash, no el id numérico predecible. Ver
+// CobrosController::compartida() y DocumentosController::compartido().
+$routes->get('cobros/compartido/(:segment)', 'CobrosController::compartida/$1');
+
 // Bot de Telegram: pública, la llama Telegram directo (sin sesión, sin CSRF).
 $routes->post('bot-telegram/webhook', 'BotTelegramController::webhook');
 

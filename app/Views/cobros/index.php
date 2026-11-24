@@ -85,6 +85,10 @@
         <code id="emitirFacturaCdc" style="display:block;word-break:break-all;background:var(--paper-100);border-radius:var(--radius-s);padding:8px 10px;font-size:12.5px"></code>
         <button type="button" class="btn btn-ghost btn-sm" id="btnCopiarCdc" style="margin-top:8px">Copiar CDC</button>
       </div>
+      <p id="emitirFacturaEmailEstado" class="hint" style="display:none"></p>
+      <div id="emitirFacturaWhatsappWrap" style="display:none;margin-top:8px">
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCopiarWhatsapp">Copiar mensaje para WhatsApp</button>
+      </div>
       <div style="margin-top:16px;display:flex;gap:8px;justify-content:center">
         <button type="button" class="btn btn-primary" id="btnCerrarResultadoEmision">Cerrar</button>
       </div>
@@ -121,10 +125,14 @@
   var mensajeEl    = document.getElementById('emitirFacturaMensaje');
   var cdcWrap      = document.getElementById('emitirFacturaCdcWrap');
   var cdcEl        = document.getElementById('emitirFacturaCdc');
+  var emailEstadoEl = document.getElementById('emitirFacturaEmailEstado');
+  var whatsappWrap = document.getElementById('emitirFacturaWhatsappWrap');
   var btnConfirmar = document.getElementById('btnConfirmarEmitirFactura');
   var btnCerrar    = document.getElementById('btnCerrarResultadoEmision');
   var btnCopiar    = document.getElementById('btnCopiarCdc');
+  var btnCopiarWhatsapp = document.getElementById('btnCopiarWhatsapp');
   var estadoUrl    = '<?= site_url($ruta . '/estado-emision') ?>';
+  var textoWhatsappActual = '';
 
   var formActivo = null;
 
@@ -135,7 +143,7 @@
     barra.style.width = pct + '%';
   }
 
-  function mostrarResultado(ok, mensaje, cdc) {
+  function mostrarResultado(ok, mensaje, cdc, email, whatsapp) {
     progresoWrap.style.display = 'none';
     resultadoWrap.style.display = '';
     iconoEl.textContent = ok ? '✓' : '✕';
@@ -150,6 +158,26 @@
       mensajeEl.textContent = mensaje;
       cdcWrap.style.display = 'none';
     }
+
+    if (email && email.intentado) {
+      emailEstadoEl.style.display = '';
+      emailEstadoEl.textContent = email.ok
+        ? 'Se envió por email a ' + email.destinatario + '.'
+        : 'No se pudo enviar el email a ' + email.destinatario + '.';
+    } else if (email && email.motivo) {
+      emailEstadoEl.style.display = '';
+      emailEstadoEl.textContent = 'No se envió por email: ' + email.motivo;
+    } else {
+      emailEstadoEl.style.display = 'none';
+    }
+
+    if (whatsapp && whatsapp.texto) {
+      textoWhatsappActual = whatsapp.texto;
+      whatsappWrap.style.display = '';
+    } else {
+      textoWhatsappActual = '';
+      whatsappWrap.style.display = 'none';
+    }
   }
 
   document.querySelectorAll('.btn-emitir-factura').forEach(function (boton) {
@@ -158,6 +186,8 @@
       intro.style.display = '';
       progresoWrap.style.display = 'none';
       resultadoWrap.style.display = 'none';
+      emailEstadoEl.style.display = 'none';
+      whatsappWrap.style.display = 'none';
       empresaEl.textContent = formActivo.dataset.empresa || '';
       montoEl.textContent = formActivo.dataset.monto || '';
       dialog.showModal();
@@ -191,6 +221,13 @@
     });
   });
 
+  btnCopiarWhatsapp.addEventListener('click', function () {
+    navigator.clipboard.writeText(textoWhatsappActual).then(function () {
+      btnCopiarWhatsapp.textContent = 'Copiado';
+      setTimeout(function () { btnCopiarWhatsapp.textContent = 'Copiar mensaje para WhatsApp'; }, 1500);
+    });
+  });
+
   btnConfirmar.addEventListener('click', function () {
     if (!formActivo) return;
     var form = formActivo;
@@ -220,7 +257,7 @@
       .then(function (data) {
         clearInterval(encuesta);
         barra.style.width = '100%';
-        mostrarResultado(!!data.ok, data.mensaje || (data.ok ? 'Factura emitida.' : 'No se pudo emitir la factura.'), data.cdc);
+        mostrarResultado(!!data.ok, data.mensaje || (data.ok ? 'Factura emitida.' : 'No se pudo emitir la factura.'), data.cdc, data.email, data.whatsapp);
       })
       .catch(function () {
         clearInterval(encuesta);

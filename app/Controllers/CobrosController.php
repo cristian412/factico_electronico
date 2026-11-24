@@ -151,8 +151,19 @@ class CobrosController extends CrudController
                 'factura_emitida_en' => date('Y-m-d H:i:s'),
                 'factura_error'      => null,
             ]);
+            $cobro = $this->modelo()->find($id); // releer: trae factura_hash (ya existía desde el insert)
 
-            return $this->respuestaEmision($volverA, true, 'Factura electrónica emitida. CDC: ' . ($resultado['cdc'] ?? '?'), $resultado['cdc'] ?? null);
+            $email     = $this->enviarFacturaPorEmail($empresa, $resultado);
+            $whatsapp  = $this->guardarPdfYArmarWhatsapp($cobro, $empresa, $resultado);
+
+            return $this->respuestaEmision(
+                $volverA,
+                true,
+                'Factura electrónica emitida. CDC: ' . ($resultado['cdc'] ?? '?'),
+                $resultado['cdc'] ?? null,
+                $email,
+                $whatsapp
+            );
         }
 
         $this->modelo()->update($id, ['factura_error' => $resultado['error'] ?? 'Error desconocido']);
@@ -165,16 +176,135 @@ class CobrosController extends CrudController
      * para poder mostrar el resultado DENTRO del modal de progreso antes de
      * recargar la lista. Si por algún motivo llega sin ese header (JS
      * deshabilitado), cae al redirect+flash de siempre.
+     *
+     * @param array{intentado:bool, ok?:bool, destinatario?:string, motivo?:string}|null $email
+     * @param array{link:string, texto:string}|null $whatsapp
      */
-    private function respuestaEmision(string $volverA, bool $ok, string $mensaje, ?string $cdc = null)
+    private function respuestaEmision(string $volverA, bool $ok, string $mensaje, ?string $cdc = null, ?array $email = null, ?array $whatsapp = null)
     {
         if ($this->request->isAJAX()) {
-            return $this->response->setJSON(['ok' => $ok, 'mensaje' => $mensaje, 'cdc' => $cdc, 'volverA' => $volverA]);
+            return $this->response->setJSON([
+                'ok'        => $ok,
+                'mensaje'   => $mensaje,
+                'cdc'       => $cdc,
+                'volverA'   => $volverA,
+                'email'     => $email,
+                'whatsapp'  => $whatsapp,
+            ]);
         }
 
         $redirect = redirect()->to($volverA);
 
         return $ok ? $redirect->with('success', $mensaje) : $redirect->with('errors', ['factura' => $mensaje]);
+    }
+
+    /**
+     * Manda el PDF (KuDE) de la factura recién emitida al correo de la
+     * empresa, si tiene uno cargado. Best-effort a propósito: la factura ya
+     * quedó aprobada en la DNIT pase lo que pase acá, así que un fallo de
+     * email nunca debe verse como si la emisión hubiera fallado.
+     *
+     * @param array{ok:bool, cdc?:string, mensaje?:string, kude_pdf_base64?:?string} $resultado
+     * @return array{intentado:bool, ok?:bool, destinatario?:string, motivo?:string}
+     */
+    private function enviarFacturaPorEmail(array $empresa, array $resultado): array
+    {
+        if (empty($empresa['correo'])) {
+            return ['intentado' => false, 'motivo' => 'La empresa no tiene un correo de contacto cargado.'];
+        }
+
+        $email = \Config\Services::email();
+        $email->setFrom(env('email.fromEmail', 'noreply@factico.com.py'), env('email.fromName', 'FACTICO'));
+        $email->setTo($empresa['correo']);
+        $email->setSubject('Factura electrónica - ' . $empresa['razon_social']);
+        $email->setMessage(
+            "Hola,\n\n" .
+            "Te adjuntamos la Factura Electrónica correspondiente a los servicios de contabilidad.\n\n" .
+            'CDC: ' . ($resultado['cdc'] ?? '-') . "\n" .
+            "Podés verificar su validez en: https://ekuatia.set.gov.py/consultas/\n\n" .
+            'Saludos,' . "\n" . 'FACTICO'
+        );
+
+        $pdfBase64 = $resultado['kude_pdf_base64'] ?? null;
+        if ($pdfBase64) {
+            $pdf = base64_decode($pdfBase64, true);
+            if ($pdf !== false) {
+                $email->attach($pdf, 'attachment', 'Factura-' . ($resultado['cdc'] ?? 'electronica') . '.pdf', 'application/pdf');
+            }
+        }
+
+        $enviado = $email->send();
+
+        if (! $enviado) {
+            log_message('error', 'No se pudo enviar la factura por email a {to}: {debug}', [
+                'to'    => $empresa['correo'],
+                'debug' => $email->printDebugger(['headers']),
+            ]);
+        }
+
+        return ['intentado' => true, 'ok' => $enviado, 'destinatario' => $empresa['correo']];
+    }
+
+    /**
+     * Guarda el PDF (KuDE) en disco -- mismo lugar/patrón que
+     * DocumentosController::guardarArchivo() -- y arma el link público +
+     * el texto listo para pegar en WhatsApp. Si no vino el PDF (el KuDE es
+     * best-effort del lado del microservicio), no hay nada que compartir:
+     * la factura sigue quedando emitida igual, simplemente no se ofrece
+     * este botón.
+     *
+     * @param array{ok:bool, cdc?:string, kude_pdf_base64?:?string} $resultado
+     * @return array{link:string, texto:string}|null
+     */
+    private function guardarPdfYArmarWhatsapp(array $cobro, array $empresa, array $resultado): ?array
+    {
+        $pdfBase64 = $resultado['kude_pdf_base64'] ?? null;
+        if (! $pdfBase64) {
+            return null;
+        }
+
+        $pdf = base64_decode($pdfBase64, true);
+        if ($pdf === false) {
+            return null;
+        }
+
+        $carpeta = WRITEPATH . 'uploads/facturas/' . $cobro['contador_id'];
+        if (! is_dir($carpeta)) {
+            mkdir($carpeta, 0755, true);
+        }
+
+        file_put_contents($carpeta . '/' . $cobro['id'] . '.pdf', $pdf);
+
+        $link  = site_url('cobros/compartido/' . $cobro['factura_hash']);
+        $texto = 'Hola! Te comparto la factura electrónica de ' . $empresa['razon_social']
+            . ' (CDC: ' . ($resultado['cdc'] ?? '-') . '):' . "\n" . $link;
+
+        return ['link' => $link, 'texto' => $texto];
+    }
+
+    /**
+     * Mismo PDF que se adjuntó por email, pero por una ruta pública (sin
+     * 'auth' -- ver Routes.php) y buscando por hash en vez de id: es el
+     * link que se comparte por WhatsApp. Sin TenantContext activo (nadie
+     * inició sesión), TenantModel::builder() no filtra por contador_id --
+     * está bien: el hash de 128 bits ya es la única credencial que hace
+     * falta acá. Mismo patrón que DocumentosController::compartido().
+     */
+    public function compartida($hash)
+    {
+        $cobro = model(Cobro::class)->where('factura_hash', $hash)->first();
+
+        if (! $cobro || empty($cobro['factura_emitida_en'])) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        $ruta = WRITEPATH . 'uploads/facturas/' . $cobro['contador_id'] . '/' . $cobro['id'] . '.pdf';
+
+        if (! is_file($ruta)) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        return $this->servirArchivoCacheado($ruta, 'application/pdf', 'Factura-' . $cobro['cdc'] . '.pdf');
     }
 
     /**

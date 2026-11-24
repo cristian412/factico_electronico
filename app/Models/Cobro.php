@@ -20,6 +20,7 @@ class Cobro extends TenantModel
         'cdc',
         'factura_emitida_en',
         'factura_error',
+        'factura_hash',
     ];
 
     protected $useTimestamps = true;
@@ -27,5 +28,15 @@ class Cobro extends TenantModel
     protected $createdField  = 'created_at';
     protected $updatedField  = 'updated_at';
 
-    protected $beforeInsert = ['setTenantOnInsert'];
+    protected $beforeInsert = ['setTenantOnInsert', 'generarFacturaHash'];
+
+    /** El link público (/cobros/compartido/{hash}) usa esto en vez del id -- mismo patrón que Documento::hash. */
+    protected function generarFacturaHash(array $row): array
+    {
+        if (empty($row['data']['factura_hash'])) {
+            $row['data']['factura_hash'] = bin2hex(random_bytes(16));
+        }
+
+        return $row;
+    }
 }
