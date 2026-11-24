@@ -86,7 +86,8 @@
         <button type="button" class="btn btn-ghost btn-sm" id="btnCopiarCdc" style="margin-top:8px">Copiar CDC</button>
       </div>
       <p id="emitirFacturaEmailEstado" class="hint" style="display:none"></p>
-      <div id="emitirFacturaWhatsappWrap" style="display:none;margin-top:8px">
+      <div id="emitirFacturaWhatsappWrap" style="display:none;margin-top:8px;gap:8px;justify-content:center;flex-wrap:wrap">
+        <a href="#" target="_blank" rel="noopener" download class="btn btn-ghost btn-sm" id="btnDescargarPdf">Descargar PDF</a>
         <button type="button" class="btn btn-ghost btn-sm" id="btnCopiarWhatsapp">Copiar mensaje para WhatsApp</button>
       </div>
       <div style="margin-top:16px;display:flex;gap:8px;justify-content:center">
@@ -131,6 +132,7 @@
   var btnCerrar    = document.getElementById('btnCerrarResultadoEmision');
   var btnCopiar    = document.getElementById('btnCopiarCdc');
   var btnCopiarWhatsapp = document.getElementById('btnCopiarWhatsapp');
+  var btnDescargarPdf = document.getElementById('btnDescargarPdf');
   var estadoUrl    = '<?= site_url($ruta . '/estado-emision') ?>';
   var textoWhatsappActual = '';
 
@@ -173,7 +175,8 @@
 
     if (whatsapp && whatsapp.texto) {
       textoWhatsappActual = whatsapp.texto;
-      whatsappWrap.style.display = '';
+      btnDescargarPdf.href = whatsapp.link;
+      whatsappWrap.style.display = 'flex';
     } else {
       textoWhatsappActual = '';
       whatsappWrap.style.display = 'none';
