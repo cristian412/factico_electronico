@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="es-PY">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>API de facturación electrónica SIFEN · FACTICO</title>
+  <meta name="description" content="Conecta tu sistema a SIFEN con una API: genera el XML, lo firma con tu certificado, lo envía y te avisa el resultado. Facturación electrónica para empresas y desarrolladores en Paraguay. En homologación.">
+  <meta name="theme-color" content="#119DD8">
+  <link rel="canonical" href="https://factico.com.py/facturacion-electronica/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_PY">
+  <meta property="og:site_name" content="FACTICO">
+  <meta property="og:title" content="API de facturación electrónica para SIFEN">
+  <meta property="og:description" content="Conecta tu sistema una vez. La API arma el XML, lo firma, lo envía a SIFEN y te avisa el resultado.">
+  <meta property="og:url" content="https://factico.com.py/facturacion-electronica/">
+  <meta property="og:image" content="https://factico.com.py/assets/img/og-facturacion-1200x630.png?v=20261127">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="FACTICO Software: API de facturación electrónica para SIFEN. En homologación.">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="icon" href="../assets/img/avatar-azul.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/img/avatar-azul-1080.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Manrope:wght@300;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/estilos.css?v=20261116b">
+  <link rel="stylesheet" href="../assets/css/facturacion.css?v=20261127b">
+</head>
+<body class="pagina-api">
+
+<header class="cabecera" id="cabecera">
+  <div class="contenedor">
+    <a class="logo" href="../" aria-label="FACTICO Software, ir al inicio">
+      <img src="../assets/img/logos-software/software-principal-horizontal-color.svg" alt="FACTICO Software" width="176" height="46">
+    </a>
+    <button class="boton-menu" id="boton-menu" aria-expanded="false" aria-controls="menu" aria-label="Abrir menú"><span></span></button>
+    <nav class="menu" id="menu" aria-label="Principal">
+      <a href="#que-hace">Qué hace</a>
+      <a href="#empezar">Cómo empezar</a>
+      <a href="#desarrolladores">Desarrolladores</a>
+      <a href="#preguntas">Preguntas</a>
+      <a class="boton boton-primario" href="https://wa.me/595985256700?text=Hola%2C%20quiero%20pedir%20una%20demo%20de%20la%20API%20de%20facturaci%C3%B3n%20electr%C3%B3nica%20de%20FACTICO." target="_blank" rel="noopener">Pedir una demo</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+  <!-- Hero -->
+  <section class="hero" id="inicio">
+    <div class="contenedor">
+      <div>
+        <p class="sobretitulo">API de facturación electrónica para SIFEN</p>
+        <h1 class="display">Tus ventas, en <strong>documentos electrónicos.</strong></h1>
+        <p class="bajada">Conecta tu sistema una vez. La API arma el XML, lo firma con tu certificado, lo envía a SIFEN y te avisa el resultado.</p>
+        <div class="hero-acciones">
+          <a class="boton boton-primario boton-grande" href="https://wa.me/595985256700?text=Hola%2C%20quiero%20pedir%20una%20demo%20de%20la%20API%20de%20facturaci%C3%B3n%20electr%C3%B3nica%20de%20FACTICO." target="_blank" rel="noopener">Pedir una demo</a>
+          <a class="boton boton-secundario boton-grande" href="https://api.factico.com.py/docs/">Ver la documentación</a>
+        </div>
+        <p class="en-estado">
+          <span class="etiqueta etiqueta-estado">En homologación</span>
+          <a href="#estado">Mira qué está probado y qué falta</a>
+        </p>
+      </div>
+
+      <div class="hero-visual">
+        <div class="tablero">
+          <div class="tablero-cabecera">
+            <h3>De la venta al comprobante</h3>
+            <span class="etiqueta">Ejemplo</span>
+          </div>
+          <ul>
+            <li>Tu sistema envía la venta<small class="tabular">Pedido 1001 · ₲ 110.000</small><span class="estado estado-ok">Recibido</span></li>
+            <li>La API arma el XML y lo firma<small>Con tu certificado y tu timbrado</small><span class="estado estado-ok">Firmado</span></li>
+            <li>SIFEN responde<small class="tabular">Factura 001-001-0000012</small><span class="estado estado-ok">Aprobada</span></li>
+            <li>Entregas el KuDE a tu cliente<small>PDF en A4 o en cinta de 80 mm</small><span class="estado estado-ok">Listo</span></li>
+          </ul>
+          <div class="destacado">
+            <span>La documentación es pública</span>
+            <a href="https://api.factico.com.py/docs/">Leerla</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Para quién -->
+  <section class="seccion seccion-niebla" id="para-quien">
+    <div class="contenedor">
+      <div class="encabezado-seccion">
+        <p class="sobretitulo">Para quién es</p>
+        <h2>Para quienes ya venden con un sistema</h2>
+        <p class="bajada">Sigues trabajando en tu sistema. La API se ocupa de la parte electrónica.</p>
+      </div>
+      <ul class="servicios">
+        <li class="servicio">
+          <img src="../assets/img/iconos/factura.svg" alt="">
+          <h3>Empresas con sistema propio</h3>
+          <p>Suma la factura electrónica a tu sistema de gestión, tu punto de venta o tu tienda en línea, sin cambiar la forma en que vendes.</p>
+        </li>
+        <li class="servicio">
+          <img src="../assets/img/iconos/carpeta.svg" alt="">
+          <h3>Casas de software</h3>
+          <p>Integra una vez y atiende a varios clientes. Cada empresa tiene su clave, su certificado y sus datos por separado.</p>
+        </li>
+        <li class="servicio">
+          <img src="../assets/img/iconos/grafico.svg" alt="">
+          <h3>Equipos que facturan en volumen</h3>
+          <p>Deja los documentos en cola para enviarlos por lotes y recibe un aviso en tu sistema con cada resultado.</p>
+        </li>
+      </ul>
+      <p class="aclaracion">La API necesita un sistema que la use. El portal sirve para configurar tu empresa y consultar tus documentos, no para cargar facturas a mano.</p>
+    </div>
+  </section>
+
+  <!-- Qué hace -->
+  <section class="seccion" id="que-hace">
+    <div class="contenedor">
+      <div class="encabezado-seccion">
+        <p class="sobretitulo">Qué hace</p>
+        <h2>Tú mandas los datos de la venta</h2>
+        <p class="bajada">El resto del recorrido hasta SIFEN queda en la API.</p>
+      </div>
+      <ul class="servicios">
+        <li class="servicio">
+          <img src="../assets/img/iconos/verificado.svg" alt="">
+          <h3>XML firmado y con QR</h3>
+          <p>Genera el XML en la versión 150, lo firma con tu certificado y le agrega el QR de consulta.</p>
+        </li>
+        <li class="servicio">
+          <img src="../assets/img/iconos/calendario-fiscal.svg" alt="">
+          <h3>Envío y seguimiento</h3>
+          <p>Envía en el momento o por lotes y consulta el resultado. Si SIFEN no responde, el documento queda en seguimiento.</p>
+        </li>
+        <li class="servicio">
+          <img src="../assets/img/iconos/calculadora.svg" alt="">
+          <h3>Reintentos sin duplicar</h3>
+          <p>Identifica cada venta y puedes repetir la petición sin crear otro documento. Ante un envío sin respuesta, primero consulta a SIFEN.</p>
+        </li>
+        <li class="servicio">
+          <img src="../assets/img/iconos/asesoria.svg" alt="">
+          <h3>Avisos a tu sistema</h3>
+          <p>Recibe por webhook, con firma verificable, los resultados y los avisos antes de que venza tu certificado o el plazo de envío.</p>
+        </li>
+        <li class="servicio">
+          <img src="../assets/img/iconos/factura.svg" alt="">
+          <h3>KuDE en PDF</h3>
+          <p>Descarga la representación impresa para tu cliente, en hoja A4 o en cinta de 80 mm.</p>
+        </li>
+        <li class="servicio">
+          <img src="../assets/img/iconos/impuestos.svg" alt="">
+          <h3>Eventos y consultas</h3>
+          <p>Cancela, inutiliza números, registra eventos del receptor y consulta un RUC o un CDC.</p>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- Estado actual -->
+  <section class="seccion seccion-niebla resumen" id="estado">
+    <div class="contenedor">
+      <div class="encabezado-seccion">
+        <p class="sobretitulo">En qué punto está</p>
+        <h2>Los hechos, en limpio</h2>
+        <p class="bajada">El servicio está en homologación. Esto es lo que ya probamos contra el ambiente de pruebas de SIFEN y lo que todavía falta.</p>
+        <p class="nota">Estado al 27 de noviembre de 2026. Que una función esté probada en pruebas no reemplaza tu habilitación ante la DNIT.</p>
+      </div>
+      <div class="planilla">
+        <table>
+          <caption class="visualmente-oculto">Estado de las pruebas contra el ambiente de pruebas de SIFEN</caption>
+          <thead><tr><th scope="col">Función</th><th scope="col">Estado</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Factura y nota de crédito, en el momento y por lotes</th><td><span class="marca-estado estado-ok">Probado</span></td></tr>
+            <tr><th scope="row">Cancelación de facturas</th><td><span class="marca-estado estado-ok">Probado</span></td></tr>
+            <tr><th scope="row">Inutilización de números</th><td><span class="marca-estado estado-ok">Probado</span></td></tr>
+            <tr><th scope="row">Eventos del receptor</th><td><span class="marca-estado estado-ok">Probado</span></td></tr>
+            <tr><th scope="row">Consulta de CDC y de RUC <small>La consulta de RUC de pruebas tuvo fallas intermitentes; se reintenta sola.</small></th><td><span class="marca-estado estado-ok">Probado</span></td></tr>
+            <tr><th scope="row">Nota de débito <small>Una aprobada en el momento, asociada a una factura; faltan los demás casos.</small></th><td><span class="marca-estado estado-proceso">Probado en parte</span></td></tr>
+            <tr><th scope="row">Autofactura y nota de remisión <small>Validadas contra el esquema oficial; falta enviarlas a SIFEN.</small></th><td><span class="marca-estado estado-proceso">Falta probar</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Cómo empezar -->
+  <section class="seccion" id="empezar">
+    <div class="contenedor">
+      <div class="encabezado-seccion">
+        <p class="sobretitulo">Cómo empezar</p>
+        <h2>De la demo a tu primera prueba</h2>
+      </div>
+      <ol class="pasos pasos-cuatro">
+        <li class="paso">
+          <h3>Pides una demo</h3>
+          <p>Vemos qué sistema usas y qué documentos emites. Para integrar, te entregamos una clave de pruebas.</p>
+        </li>
+        <li class="paso">
+          <h3>Configuras tu empresa</h3>
+          <p>En el portal cargas tu certificado, el CSC, los datos del emisor y el timbrado. No hace falta programar.</p>
+        </li>
+        <li class="paso">
+          <h3>Integras y pruebas</h3>
+          <p>Tu sistema emite en el ambiente de pruebas de SIFEN. Las pruebas no consumen tu plan.</p>
+        </li>
+        <li class="paso">
+          <h3>Coordinamos producción</h3>
+          <p>El paso usa una clave y datos de producción. Como el servicio está en homologación, lo acordamos contigo.</p>
+        </li>
+      </ol>
+
+      <div class="requisitos">
+        <h3>Ten a mano</h3>
+        <ul>
+          <li><img src="../assets/img/iconos/verificado.svg" alt=""><span>Certificado digital cualificado (<span class="sin-corte">.p12</span> o <span class="sin-corte">.pfx</span>)</span></li>
+          <li><img src="../assets/img/iconos/impuestos.svg" alt="">CSC y su identificador</li>
+          <li><img src="../assets/img/iconos/calendario-fiscal.svg" alt="">Timbrado y habilitación como facturador electrónico en Marangatú</li>
+          <li><img src="../assets/img/iconos/calculadora.svg" alt="">Un sistema que pueda hacer peticiones HTTPS</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- Desarrolladores -->
+  <section class="seccion seccion-niebla resumen" id="desarrolladores">
+    <div class="contenedor">
+      <div>
+        <p class="sobretitulo">Para desarrolladores</p>
+        <h2>Una petición por documento</h2>
+        <p class="bajada desarrollo-bajada">Envías JSON por HTTPS y recibes el estado, el número y el CDC.</p>
+        <ul class="lista-check">
+          <li><img src="../assets/img/iconos/verificado.svg" alt=""><span>Claves separadas para pruebas y producción.</span></li>
+          <li><img src="../assets/img/iconos/verificado.svg" alt=""><span>Ejemplos de factura, consumidor final y nota de crédito.</span></li>
+          <li><img src="../assets/img/iconos/verificado.svg" alt=""><span>Errores con un código fijo para programar contra él.</span></li>
+          <li><img src="../assets/img/iconos/verificado.svg" alt=""><span>Archivo OpenAPI para importar las rutas en Postman o Insomnia.</span></li>
+        </ul>
+        <p class="desarrollo-accion"><a class="boton boton-secundario boton-grande" href="https://api.factico.com.py/docs/">Abrir la documentación</a></p>
+      </div>
+
+      <figure class="codigo">
+        <figcaption>Emitir y recibir el resultado · JavaScript</figcaption>
+        <pre tabindex="0"><code>const respuesta = await fetch(
+  'https://api.factico.com.py/v1/documents',
+  {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${process.env.FACTICO_KEY}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': 'pedido-1001',
+    },
+    // documento: cliente, ítems y pago de la venta
+    body: JSON.stringify({ documento, modo: 'sync' }),
+  },
+);
+
+const { estado, numero, cdc } = await respuesta.json();</code></pre>
+        <p>El ejemplo supone que ya guardaste los datos del emisor y tu timbrado. El objeto <code>documento</code> completo está en la documentación; hoy su formato es provisorio.</p>
+      </figure>
+    </div>
+  </section>
+
+  <!-- Preguntas -->
+  <section class="seccion preguntas" id="preguntas">
+    <div class="contenedor">
+      <div class="encabezado-seccion">
+        <p class="sobretitulo">Preguntas frecuentes</p>
+        <h2>Antes de integrar</h2>
+      </div>
+      <div class="faq">
+        <details open>
+          <summary>¿Ya puedo facturar en producción?</summary>
+          <p>El servicio está en homologación. Escríbenos y te contamos en qué punto está y cómo sería el paso a producción en tu caso.</p>
+        </details>
+        <details>
+          <summary>No tengo un sistema propio. ¿Me sirve?</summary>
+          <p>La API sola no alcanza: necesita un sistema que le envíe las ventas. Escríbenos y vemos juntos qué opción te conviene.</p>
+        </details>
+        <details>
+          <summary>¿Cuánto cuesta?</summary>
+          <p>Depende de cuántos documentos emitas y de cómo vayas a usar la API. Después de la demo te pasamos un presupuesto por escrito.</p>
+        </details>
+        <details>
+          <summary>¿Qué pasa si SIFEN no responde?</summary>
+          <p>El documento queda guardado y se vuelve a intentar. Si no se sabe si llegó, primero se consulta a SIFEN antes de reenviarlo. El plazo de envío es de 72 horas desde la firma y te avisamos por webhook cuando se acerca.</p>
+        </details>
+        <details>
+          <summary>¿Qué pasa con mi certificado?</summary>
+          <p>Se guarda cifrado y se usa para trabajar con SIFEN en nombre de tu empresa, por ejemplo al firmar tus documentos. La API no devuelve el archivo, la contraseña ni el CSC.</p>
+        </details>
+        <details>
+          <summary>¿Puedo manejar varias empresas?</summary>
+          <p>Sí. Cada empresa tiene sus claves, su certificado, su numeración y sus documentos por separado.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- Contacto -->
+  <section class="seccion seccion-niebla cierre" id="contacto">
+    <div class="contenedor">
+      <img src="../assets/img/isotipo-color.svg" alt="" width="48" height="48">
+      <h2>Pide una demo</h2>
+      <p class="bajada">Cuéntanos qué sistema usas y cuántos documentos emites al mes.</p>
+      <p><a class="boton boton-primario boton-grande" href="https://wa.me/595985256700?text=Hola%2C%20quiero%20pedir%20una%20demo%20de%20la%20API%20de%20facturaci%C3%B3n%20electr%C3%B3nica%20de%20FACTICO." target="_blank" rel="noopener">Escribir por WhatsApp</a></p>
+      <p class="nota">Se abre WhatsApp con el mensaje listo para enviar. <span class="tabular sin-corte">+595 985 256 700</span>, de lunes a viernes.</p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="pie">
+  <div class="contenedor">
+    <div class="pie-grilla">
+      <div>
+        <a class="logo" href="../" aria-label="FACTICO Software, ir al inicio">
+          <img src="../assets/img/logos-software/software-principal-horizontal-color-fondo-oscuro.svg" alt="FACTICO Software" width="184" height="48">
+        </a>
+        <p>Software para empresas en Paraguay. Tu gestión, en limpio.</p>
+      </div>
+      <div>
+        <h3>API de facturación</h3>
+        <ul>
+          <li><a href="https://api.factico.com.py/docs/">Documentación</a></li>
+          <li><a href="https://api.factico.com.py/portal/">Portal del cliente</a></li>
+          <li><a href="../#productos">Otros productos</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Contacto</h3>
+        <ul>
+          <li><a href="https://wa.me/595985256700" target="_blank" rel="noopener">+595 985 256 700</a></li>
+          <li><a href="#contacto">Pedir una demo</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="pie-legal">
+      <span>© 2026 FACTICO</span>
+      <span>Paraguay</span>
+    </div>
+  </div>
+</footer>
+
+<script src="../assets/js/sitio.js?v=20261127"></script>
+</body>
+</html>

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Imagen para compartir · API de facturación</title>
+<!-- Fuente de assets/img/og-facturacion-1200x630.png.
+     Exportar desde esta carpeta:
+     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+       --force-device-scale-factor=1 --window-size=1200,630 --virtual-time-budget=8000 \
+       --screenshot=../assets/img/og-facturacion-1200x630.png og-facturacion.html -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600&family=Manrope:wght@300;700;800&display=block" rel="stylesheet">
+<style>
+  :root {
+    --azul-factico: #119DD8; --indigo-contable: #4C68CA; --azul-profundo: #0B6E9C;
+    --tinta: #102A43; --grafito: #52606D; --niebla: #EEF6FB; --linea: #D6E2EA; --ambar-balance: #F2A93B;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; background: #fff; }
+  body {
+    padding: 64px; display: grid; grid-template-columns: 1fr 420px; gap: 56px;
+    color: var(--tinta); font-family: "Inter", sans-serif; -webkit-font-smoothing: antialiased;
+  }
+  .izq { display: flex; flex-direction: column; }
+  .marca { display: flex; align-items: center; gap: 14px; }
+  .marca img { width: 228px; height: 60px; }
+  .marca span { font: 300 34px/1 "Manrope", sans-serif; letter-spacing: .02em; }
+  .marca b { font-weight: 800; font-size: 15px; letter-spacing: .14em; color: var(--indigo-contable); margin-left: 8px; vertical-align: middle; }
+  .centro { margin-top: auto; margin-bottom: auto; }
+  .sobre { font: 800 20px/1 "Manrope", sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--azul-profundo); margin-bottom: 22px; }
+  h1 { font: 300 68px/1.08 "Manrope", sans-serif; letter-spacing: -.025em; }
+  h1 strong { font-weight: 700; color: var(--azul-profundo); }
+  .barra { width: 240px; height: 24px; margin-top: 30px; }
+  .url {
+    align-self: flex-start; background: var(--ambar-balance); color: var(--tinta);
+    font: 600 28px/1 "Inter", sans-serif; padding: 14px 24px; border-radius: 999px;
+  }
+  .panel {
+    background: var(--niebla); border-radius: 16px; padding: 32px 32px 28px;
+    display: flex; flex-direction: column;
+  }
+  .panel-cab { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .panel-cab h2 { font: 700 28px/1.2 "Manrope", sans-serif; }
+  .panel-cab span { font: 600 28px/1 "Inter", sans-serif; color: var(--azul-profundo); font-variant-numeric: tabular-nums; }
+  ul { list-style: none; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+  li { display: flex; align-items: center; gap: 16px; padding: 15px 0; border-top: 1px solid var(--linea); font: 500 27px/1.15 "Inter", sans-serif; }
+  li:first-child { border-top: 0; }
+  li img { width: 36px; height: 36px; flex: none; }
+</style>
+</head>
+<body>
+  <div class="izq">
+    <div class="marca"><img src="../assets/img/logos-software/software-principal-horizontal-color.svg" alt="FACTICO Software"></div>
+    <div class="centro">
+      <p class="sobre">API para SIFEN</p>
+      <h1>Tus ventas, en<br><strong>documentos<br>electrónicos.</strong></h1>
+      <img class="barra" src="../assets/img/barra-contable.svg" alt="">
+    </div>
+    <p class="url">En homologación</p>
+  </div>
+  <div class="panel">
+    <div class="panel-cab"><h2>La API</h2></div>
+    <ul>
+      <li><img src="../assets/img/iconos/verificado.svg" alt="">Firma y QR</li>
+      <li><img src="../assets/img/iconos/calendario-fiscal.svg" alt="">Envío y seguimiento</li>
+      <li><img src="../assets/img/iconos/asesoria.svg" alt="">Avisos por webhook</li>
+      <li><img src="../assets/img/iconos/factura.svg" alt="">KuDE en PDF</li>
+      <li><img src="../assets/img/iconos/impuestos.svg" alt="">Eventos y consultas</li>
+    </ul>
+  </div>
+</body>
+</html>
