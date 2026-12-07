@@ -3,6 +3,8 @@
 namespace App\Libraries\Comprobantes;
 
 use App\Libraries\Bot\ResumenComprobante;
+use App\Libraries\Ocr\ClaudeExtractor;
+use App\Libraries\Ocr\ExtractorFacturaConFallback;
 use App\Libraries\Ocr\OpenAiExtractor;
 use App\Libraries\Pdf\DivisorPdf;
 use App\Libraries\TenantContext;
@@ -16,8 +18,9 @@ use CodeIgniter\HTTP\Files\UploadedFile;
  * Orquesta la carga masiva de comprobantes desde un PDF (Empresa →
  * Período Fiscal, punto 1-2 del pedido): 1 página = 1 comprobante
  * (decisión confirmada con Cristian), cada página se lee con el mismo
- * `OpenAiExtractor` que ya usa la carga individual y el bot, y se
- * clasifica por calidad de lectura.
+ * extractor (OpenAI con fallback a Claude, ver
+ * `ExtractorFacturaConFallback`) que ya usa la carga individual y el
+ * bot, y se clasifica por calidad de lectura.
  *
  * Deliberadamente partido en dos pasos, no un `importar()` de punta a
  * punta — Cristian pidió explícitamente que el usuario vea el estado
@@ -420,7 +423,8 @@ class LoteImportador
 
         $rutaImagen = $this->carpetaTmpDe($loteId) . '/pagina-' . $pagina['numero_pagina'] . '.jpg';
 
-        $datos = (new OpenAiExtractor())->extraer($rutaImagen, ['empresas_conocidas' => ResumenComprobante::empresasConocidas()]);
+        $extractor = new ExtractorFacturaConFallback(new OpenAiExtractor(), new ClaudeExtractor());
+        $datos     = $extractor->extraer($rutaImagen, ['empresas_conocidas' => ResumenComprobante::empresasConocidas()]);
 
         if (isset($datos['error'])) {
             $paginaModel->update($paginaId, ['estado' => 'error', 'error_mensaje' => (string) $datos['error']]);

@@ -1,0 +1,116 @@
+<?php
+
+namespace App\Libraries\Ocr;
+
+use CodeIgniter\HTTP\CURLRequest;
+use Config\Integraciones;
+use Throwable;
+
+/**
+ * Extrae los campos de una factura con Claude (visión) — adaptador
+ * gemelo de OpenAiExtractor, pensado como fallback cuando GPT-4o falla
+ * (rate limit, sin crédito, caído), no como reemplazo: ver
+ * ExtractorFacturaConFallback, que es quien decide cuándo usar éste.
+ */
+class ClaudeExtractor implements ExtractorFacturaInterface
+{
+    private CURLRequest $http;
+    private string $apiKey;
+    private string $modelo;
+
+    public function __construct(?CURLRequest $http = null, ?string $apiKey = null, string $modelo = 'claude-sonnet-5-5')
+    {
+        $this->http   = $http ?? service('curlrequest');
+        $this->apiKey = $apiKey ?? config(Integraciones::class)->anthropicApiKey;
+        $this->modelo = $modelo;
+    }
+
+    public function extraer(string $rutaImagenLocal, array $contexto = []): array
+    {
+        if (! is_file($rutaImagenLocal)) {
+            return ['error' => 'archivo_no_encontrado'];
+        }
+
+        $payload = [
+            'model'      => $this->modelo,
+            'max_tokens' => 1024,
+            'messages'   => [[
+                'role'    => 'user',
+                'content' => [
+                    // el resto del sistema siempre llega acá con un .jpg ya
+                    // convertido (DivisorPdf/guardarComoJpeg en LoteImportador,
+                    // foto de Telegram en ProcesadorFoto) — mismo supuesto que
+                    // OpenAiExtractor, que hardcodea image/jpeg por la misma razón.
+                    ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => 'image/jpeg', 'data' => base64_encode(file_get_contents($rutaImagenLocal))]],
+                    ['type' => 'text', 'text' => $this->armarPrompt($contexto)],
+                ],
+            ]],
+        ];
+
+        try {
+            $response = $this->http->request('POST', 'https://api.anthropic.com/v1/messages', [
+                'headers' => [
+                    'Content-Type'      => 'application/json',
+                    'x-api-key'         => $this->apiKey,
+                    'anthropic-version' => '2023-06-01',
+                ],
+                'body'        => json_encode($payload),
+                'timeout'     => 45,
+                // mismo motivo que en OpenAiExtractor: sin esto se pierde el
+                // cuerpo del error (el que trae el motivo real) en cuanto la
+                // API devuelve un 4xx/5xx.
+                'http_errors' => false,
+            ]);
+        } catch (Throwable $e) {
+            log_message('error', 'ClaudeExtractor: ' . $e->getMessage());
+
+            return ['error' => 'No se pudo conectar con Claude: ' . $e->getMessage()];
+        }
+
+        $status = $response->getStatusCode();
+        $cuerpo = (string) $response->getBody();
+
+        if ($status >= 400) {
+            $json    = json_decode($cuerpo, true);
+            $mensaje = $json['error']['message'] ?? $json['error']['type'] ?? "HTTP {$status}";
+            log_message('error', "ClaudeExtractor: HTTP {$status} — {$mensaje}");
+
+            return ['error' => $mensaje];
+        }
+
+        return $this->parsearRespuesta($cuerpo);
+    }
+
+    /** Separado de extraer() para poder probarlo sin llamar a la red. */
+    public function armarPrompt(array $contexto): string
+    {
+        return PromptFactura::armar($contexto);
+    }
+
+    /** Separado de extraer() para poder probarlo con una respuesta fija, sin red. */
+    public function parsearRespuesta(string $cuerpoRespuesta): array
+    {
+        $json = json_decode($cuerpoRespuesta, true);
+
+        if (! is_array($json)) {
+            return ['error' => 'respuesta_claude_invalida'];
+        }
+
+        $texto = $json['content'][0]['text'] ?? null;
+
+        if ($texto === null) {
+            return ['error' => 'respuesta_claude_invalida'];
+        }
+
+        // a diferencia de OpenAI (response_format: json_object, forzado por
+        // la API), acá no hay nada que impida que Claude envuelva el JSON en
+        // un bloque ```json ... ``` pese a la instrucción del prompt de
+        // devolver "SOLO" el JSON — se lo sacamos a mano antes de parsear.
+        $texto = trim((string) $texto);
+        $texto = preg_replace('/^```(?:json)?\s*|\s*```$/', '', $texto);
+
+        $parsed = json_decode((string) $texto, true);
+
+        return is_array($parsed) ? $parsed : ['error' => 'respuesta_claude_invalida'];
+    }
+}

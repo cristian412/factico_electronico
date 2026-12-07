@@ -2,6 +2,8 @@
 
 namespace App\Libraries\Bot;
 
+use App\Libraries\Ocr\ClaudeExtractor;
+use App\Libraries\Ocr\ExtractorFacturaConFallback;
 use App\Libraries\Ocr\ExtractorFacturaInterface;
 use App\Libraries\Ocr\OpenAiExtractor;
 use App\Libraries\Set\ValidadorTimbrado;
@@ -33,7 +35,7 @@ class ProcesadorFoto
         ?ValidadorTimbrado $validadorSet = null
     ) {
         $this->telegram     = $telegram ?? new TelegramApi();
-        $this->extractor    = $extractor ?? new OpenAiExtractor();
+        $this->extractor    = $extractor ?? new ExtractorFacturaConFallback(new OpenAiExtractor(), new ClaudeExtractor());
         $this->validadorSet = $validadorSet ?? new ValidadorTimbrado();
     }
 

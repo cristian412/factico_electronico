@@ -7,6 +7,8 @@ use App\Controllers\Crud\ManejaCamposTrait;
 use App\Libraries\Bot\ResumenComprobante;
 use App\Libraries\Comprobantes\CamposComprobante;
 use App\Libraries\Comprobantes\ConsultaContraparte;
+use App\Libraries\Ocr\ClaudeExtractor;
+use App\Libraries\Ocr\ExtractorFacturaConFallback;
 use App\Libraries\Ocr\OpenAiExtractor;
 use App\Libraries\Set\ValidadorTimbrado;
 use App\Models\Asiento;
@@ -653,7 +655,8 @@ class CargaComprobantesController extends BaseController
         $archivo->move($carpetaTmp, $nombreTmp);
         $rutaTmp = $carpetaTmp . '/' . $nombreTmp;
 
-        $datos = (new OpenAiExtractor())->extraer($rutaTmp, ['empresas_conocidas' => ResumenComprobante::empresasConocidas()]);
+        $extractor = new ExtractorFacturaConFallback(new OpenAiExtractor(), new ClaudeExtractor());
+        $datos     = $extractor->extraer($rutaTmp, ['empresas_conocidas' => ResumenComprobante::empresasConocidas()]);
         @unlink($rutaTmp);
 
         if (isset($datos['error'])) {

@@ -14,6 +14,8 @@ class Integraciones extends BaseConfig
 {
     public string $telegramToken = '';
     public string $openaiApiKey  = '';
+    /** Fallback de OpenAiExtractor (ver ExtractorFacturaConFallback) si GPT-4o falla (rate limit, sin crédito, etc.). */
+    public string $anthropicApiKey = '';
     public string $setApiKey     = '';
     public string $marangatuApiUrl      = 'https://factico.com.py/marangatu/api';
     public string $marangatuInternalKey = '';

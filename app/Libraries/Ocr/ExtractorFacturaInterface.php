@@ -4,10 +4,11 @@ namespace App\Libraries\Ocr;
 
 /**
  * Puerto de extracción de datos de una factura a partir de una foto.
- * Hoy hay un solo adaptador (OpenAiExtractor, GPT-4o), pero el bot
- * depende de esta interfaz, no de OpenAI directamente — el día que se
- * reemplace por el servicio propio de OCR en el VPS de Cristian, es un
- * adaptador nuevo, no una reescritura del bot.
+ * Adaptadores: OpenAiExtractor (GPT-4o, el primario) y ClaudeExtractor
+ * (fallback si el primario falla, ver ExtractorFacturaConFallback) —
+ * el bot y el resto del sistema dependen de esta interfaz, no de un
+ * proveedor puntual, así que el día que se sume el servicio propio de
+ * OCR en el VPS de Cristian es un adaptador nuevo, no una reescritura.
  */
 interface ExtractorFacturaInterface
 {
