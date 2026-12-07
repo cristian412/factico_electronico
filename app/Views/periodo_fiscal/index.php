@@ -519,6 +519,16 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
 
         const total = res.total_paginas;
         const resumen = { buena: 0, mediocre: 0, mala: 0, error: 0 };
+        // mensajes de error únicos (ej. "insufficient_quota" de OpenAI) —
+        // pedido explícito: antes el conteo de "con error" no decía NADA de
+        // por qué, así que para enterarse de la causa (ej. OpenAI sin
+        // crédito) había que ir a mirar los logs del servidor a mano.
+        const erroresDetalle = [];
+
+        function agregarError(mensaje) {
+          mensaje = mensaje || 'Error desconocido.';
+          if (! erroresDetalle.includes(mensaje)) erroresDetalle.push(mensaje);
+        }
 
         for (let i = 0; i < res.paginas.length; i++) {
           const pagina = res.paginas[i];
@@ -540,9 +550,11 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
               resumen[pageRes.calidad_lectura] = (resumen[pageRes.calidad_lectura] || 0) + 1;
             } else {
               resumen.error++;
+              agregarError(pageRes.error_mensaje || pageRes.error);
             }
           } catch (err) {
             resumen.error++;
+            agregarError('Error de conexión: ' + err.message);
           }
 
           progresoBar.style.width = Math.round(((i + 1) / total) * 100) + '%';
@@ -551,7 +563,21 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
         progresoTexto.textContent = 'Resultados';
         progresoAviso.style.display = 'none';
         progresoResumen.style.display = '';
-        progresoResumen.textContent = `${total} comprobante(s) procesado(s): ${resumen.buena} buena lectura, ${resumen.mediocre} mediocre, ${resumen.mala} mala` + (resumen.error ? `, ${resumen.error} con error` : '') + '.';
+        progresoResumen.className = 'alert ' + (resumen.error ? 'alert-error' : 'alert-success');
+
+        progresoResumen.textContent = '';
+        const lineaResumen = document.createElement('div');
+        lineaResumen.textContent = `${total} comprobante(s) procesado(s): ${resumen.buena} buena lectura, ${resumen.mediocre} mediocre, ${resumen.mala} mala` + (resumen.error ? `, ${resumen.error} con error` : '') + '.';
+        progresoResumen.appendChild(lineaResumen);
+
+        if (erroresDetalle.length) {
+          const lineaDetalle = document.createElement('div');
+          lineaDetalle.style.marginTop = '8px';
+          lineaDetalle.style.fontWeight = '600';
+          lineaDetalle.textContent = (erroresDetalle.length === 1 ? 'Motivo: ' : 'Motivos: ') + erroresDetalle.join(' · ');
+          progresoResumen.appendChild(lineaDetalle);
+        }
+
         btnProgresoListo.style.display = '';
         btnProgresoListo.textContent = 'Ver resultados';
       })

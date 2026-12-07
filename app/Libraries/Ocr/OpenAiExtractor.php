@@ -50,16 +50,32 @@ class OpenAiExtractor implements ExtractorFacturaInterface
                     'Content-Type'  => 'application/json',
                     'Authorization' => 'Bearer ' . $this->apiKey,
                 ],
-                'body'    => json_encode($payload),
-                'timeout' => 45,
+                'body'        => json_encode($payload),
+                'timeout'     => 45,
+                // sin esto, CURLRequest tira una HTTPException en cuanto ve un
+                // 4xx/5xx y nos quedamos solo con "returned error: 429" — el
+                // cuerpo (el que trae el motivo real, ej. "insufficient_quota")
+                // se pierde. Lo leemos nosotros mismos más abajo.
+                'http_errors' => false,
             ]);
         } catch (Throwable $e) {
             log_message('error', 'OpenAiExtractor: ' . $e->getMessage());
 
-            return ['error' => 'openai_no_disponible'];
+            return ['error' => 'No se pudo conectar con OpenAI: ' . $e->getMessage()];
         }
 
-        return $this->parsearRespuesta((string) $response->getBody());
+        $status = $response->getStatusCode();
+        $cuerpo = (string) $response->getBody();
+
+        if ($status >= 400) {
+            $json    = json_decode($cuerpo, true);
+            $mensaje = $json['error']['message'] ?? $json['error']['code'] ?? "HTTP {$status}";
+            log_message('error', "OpenAiExtractor: HTTP {$status} — {$mensaje}");
+
+            return ['error' => $mensaje];
+        }
+
+        return $this->parsearRespuesta($cuerpo);
     }
 
     /** Separado de extraer() para poder probarlo sin llamar a la red. */
