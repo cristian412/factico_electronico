@@ -93,12 +93,24 @@ class ClaudeExtractor implements ExtractorFacturaInterface
         $json = json_decode($cuerpoRespuesta, true);
 
         if (! is_array($json)) {
+            // mismo motivo que el log de más abajo: sin esto, un body que ni
+            // siquiera es JSON válido (respuesta cortada por el timeout,
+            // body vacío, etc.) queda indistinguible de cualquier otro
+            // "respuesta_claude_invalida" en el modal.
+            log_message('error', 'ClaudeExtractor: el body de la respuesta no es JSON válido: ' . mb_substr($cuerpoRespuesta, 0, 1000));
+
             return ['error' => 'respuesta_claude_invalida'];
         }
 
         $texto = $json['content'][0]['text'] ?? null;
 
         if ($texto === null) {
+            // idem — acá el JSON sí es válido pero no trae el bloque de
+            // texto esperado (ej. stop_reason distinto de "end_turn",
+            // content vacío) — logueamos la respuesta completa para
+            // entender qué devolvió realmente la API.
+            log_message('error', 'ClaudeExtractor: la respuesta no trae content[0].text: ' . mb_substr($cuerpoRespuesta, 0, 1000));
+
             return ['error' => 'respuesta_claude_invalida'];
         }
 
