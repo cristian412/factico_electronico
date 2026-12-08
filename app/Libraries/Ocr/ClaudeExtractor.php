@@ -34,6 +34,15 @@ class ClaudeExtractor implements ExtractorFacturaInterface
         $payload = [
             'model'      => $this->modelo,
             'max_tokens' => 1024,
+            // con imagen, este modelo activa "extended thinking" por
+            // default y se come TODO max_tokens pensando (confirmado
+            // probando contra una factura real: stop_reason "max_tokens",
+            // 1024/1024 de thinking_tokens, cero texto de salida — por eso
+            // fallaban 7/13 páginas con respuesta_claude_invalida). No
+            // necesitamos razonamiento encadenado para extraer campos de un
+            // JSON, así que lo apagamos — la propia API indica este valor
+            // exacto cuando se manda {"type":"disabled"} a secas.
+            'thinking'   => ['type' => 'between_tools'],
             'messages'   => [[
                 'role'    => 'user',
                 'content' => [
