@@ -47,6 +47,26 @@ final class ClaudeExtractorTest extends CIUnitTestCase
         $this->assertSame(100000, $datos['gravado_10']);
     }
 
+    public function testParseaLaRespuestaAunqueHayaUnBloqueDeThinkingAntesDelTexto(): void
+    {
+        // caso real de producción: con thinking:between_tools, Claude a
+        // veces antepone un bloque "thinking" (sin la clave "text") antes
+        // del bloque de texto real — asumir que el texto está en content[0]
+        // tiraba "respuesta_claude_invalida" aunque el JSON sí estaba.
+        $extractor = new ClaudeExtractor(null, 'clave-de-prueba');
+
+        $respuestaClaude = json_encode([
+            'content' => [
+                ['type' => 'thinking', 'thinking' => '', 'signature' => 'abc123'],
+                ['type' => 'text', 'text' => json_encode(['identificador' => '80099999-1'])],
+            ],
+        ]);
+
+        $datos = $extractor->parsearRespuesta($respuestaClaude);
+
+        $this->assertSame('80099999-1', $datos['identificador']);
+    }
+
     public function testParseaLaRespuestaAunqueClaudeLaEnvuelvaEnUnBloqueDeCodigo(): void
     {
         // a diferencia de OpenAI, acá no hay un response_format que fuerce

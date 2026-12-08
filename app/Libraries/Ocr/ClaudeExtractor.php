@@ -111,14 +111,28 @@ class ClaudeExtractor implements ExtractorFacturaInterface
             return ['error' => 'respuesta_claude_invalida'];
         }
 
-        $texto = $json['content'][0]['text'] ?? null;
+        // NO asumir que el texto está en content[0]: con thinking:between_tools
+        // a veces igual antepone un bloque "thinking" (vacío o no) antes del
+        // bloque de texto real — un caso real en producción vino así y
+        // content[0]['text'] (que no existe en un bloque thinking) daba
+        // "respuesta_claude_invalida" pese a que el texto SÍ estaba, un
+        // poco más adelante en el array.
+        $texto = null;
+
+        foreach ($json['content'] ?? [] as $bloque) {
+            if (($bloque['type'] ?? null) === 'text') {
+                $texto = $bloque['text'];
+
+                break;
+            }
+        }
 
         if ($texto === null) {
-            // idem — acá el JSON sí es válido pero no trae el bloque de
-            // texto esperado (ej. stop_reason distinto de "end_turn",
-            // content vacío) — logueamos la respuesta completa para
-            // entender qué devolvió realmente la API.
-            log_message('error', 'ClaudeExtractor: la respuesta no trae content[0].text: ' . mb_substr($cuerpoRespuesta, 0, 1000));
+            // acá el JSON sí es válido pero ningún bloque es de tipo "text"
+            // (ej. stop_reason distinto de "end_turn", content vacío) —
+            // logueamos la respuesta completa para entender qué devolvió
+            // realmente la API.
+            log_message('error', 'ClaudeExtractor: la respuesta no trae ningún bloque de texto: ' . mb_substr($cuerpoRespuesta, 0, 1000));
 
             return ['error' => 'respuesta_claude_invalida'];
         }
