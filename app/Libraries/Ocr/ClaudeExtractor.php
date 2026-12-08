@@ -37,12 +37,20 @@ class ClaudeExtractor implements ExtractorFacturaInterface
             // con imagen, este modelo activa "extended thinking" por
             // default y se come TODO max_tokens pensando (confirmado
             // probando contra una factura real: stop_reason "max_tokens",
-            // 1024/1024 de thinking_tokens, cero texto de salida — por eso
-            // fallaban 7/13 páginas con respuesta_claude_invalida). No
-            // necesitamos razonamiento encadenado para extraer campos de un
-            // JSON, así que lo apagamos — la propia API indica este valor
-            // exacto cuando se manda {"type":"disabled"} a secas.
+            // 1024/1024 de thinking_tokens, cero texto de salida). La propia
+            // API indica este valor exacto cuando se manda {"type":
+            // "disabled"} a secas — "tool_choice: type tool" (forzar la
+            // herramienta) tampoco lo soporta este modelo, probado contra
+            // la API real.
             'thinking'   => ['type' => 'between_tools'],
+            // el equivalente de Anthropic al response_format:json_object de
+            // OpenAI: en vez de pedir un JSON en texto libre (que Claude
+            // podía envolver en markdown, anteponerle una explicación, o
+            // cortar a mitad de camino) y tener que parsearlo a mano, se le
+            // da UNA sola herramienta con el schema exacto — en las pruebas
+            // reales (4/4 facturas) siempre la llamó sola, sin necesidad de
+            // forzarla con tool_choice. Ver parsearRespuesta().
+            'tools'      => [$this->herramientaExtraccion()],
             'messages'   => [[
                 'role'    => 'user',
                 'content' => [
@@ -51,7 +59,7 @@ class ClaudeExtractor implements ExtractorFacturaInterface
                     // foto de Telegram en ProcesadorFoto) — mismo supuesto que
                     // OpenAiExtractor, que hardcodea image/jpeg por la misma razón.
                     ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => 'image/jpeg', 'data' => base64_encode(file_get_contents($rutaImagenLocal))]],
-                    ['type' => 'text', 'text' => $this->armarPrompt($contexto)],
+                    ['type' => 'text', 'text' => "Analizá la imagen y llamá a la herramienta extraer_factura con los datos.\n\n" . $this->armarPrompt($contexto)],
                 ],
             ]],
         ];
@@ -96,6 +104,45 @@ class ClaudeExtractor implements ExtractorFacturaInterface
         return PromptFactura::armar($contexto);
     }
 
+    /**
+     * Schema de la "herramienta" que Claude llama con los datos ya
+     * estructurados — nos ahorra depender de que el modelo devuelva texto
+     * libre bien formado (ver el comentario en extraer()).
+     */
+    private function herramientaExtraccion(): array
+    {
+        $tipoONulo = static fn (string $tipo) => ['type' => [$tipo, 'null']];
+
+        return [
+            'name'         => 'extraer_factura',
+            'description'  => 'Registra los campos extraídos de una factura paraguaya.',
+            'input_schema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'identificador'         => $tipoONulo('string'),
+                    'razon_social'          => $tipoONulo('string'),
+                    'fecha_emision'         => $tipoONulo('string'),
+                    'periodo'               => $tipoONulo('string'),
+                    'timbrado'              => $tipoONulo('string'),
+                    'numero_comprobante'    => $tipoONulo('string'),
+                    'cliente_ruc'           => $tipoONulo('string'),
+                    'cliente_razon_social'  => $tipoONulo('string'),
+                    'gravado_10'            => $tipoONulo('integer'),
+                    'gravado_5'             => $tipoONulo('integer'),
+                    'exento'                => $tipoONulo('integer'),
+                    'total'                 => $tipoONulo('integer'),
+                    'condicion_venta'       => ['type' => 'string', 'enum' => ['contado', 'credito']],
+                    'medio_generacion'      => ['type' => 'string', 'enum' => ['autoimpresor', 'preimpreso']],
+                    'calidad_lectura'       => ['type' => 'string', 'enum' => ['alta', 'media', 'baja']],
+                ],
+                'required' => [
+                    'identificador', 'fecha_emision', 'gravado_10', 'gravado_5', 'exento',
+                    'condicion_venta', 'medio_generacion', 'calidad_lectura',
+                ],
+            ],
+        ];
+    }
+
     /** Separado de extraer() para poder probarlo con una respuesta fija, sin red. */
     public function parsearRespuesta(string $cuerpoRespuesta): array
     {
@@ -111,54 +158,49 @@ class ClaudeExtractor implements ExtractorFacturaInterface
             return ['error' => 'respuesta_claude_invalida'];
         }
 
-        // NO asumir que el texto está en content[0]: con thinking:between_tools
-        // a veces igual antepone un bloque "thinking" (vacío o no) antes del
-        // bloque de texto real — un caso real en producción vino así y
-        // content[0]['text'] (que no existe en un bloque thinking) daba
-        // "respuesta_claude_invalida" pese a que el texto SÍ estaba, un
-        // poco más adelante en el array.
-        $texto = null;
+        $bloques = $json['content'] ?? [];
 
-        foreach ($json['content'] ?? [] as $bloque) {
-            if (($bloque['type'] ?? null) === 'text') {
-                $texto = $bloque['text'];
-
-                break;
+        // camino principal: el bloque tool_use de extraer_factura ya viene
+        // como array asociativo (lo arma el propio json_decode de más
+        // arriba) — no hay texto libre que parsear, así que no hay forma de
+        // que venga envuelto en markdown, con una explicación antes, o
+        // cortado a mitad de camino.
+        foreach ($bloques as $bloque) {
+            if (($bloque['type'] ?? null) === 'tool_use' && ($bloque['name'] ?? null) === 'extraer_factura') {
+                return is_array($bloque['input'] ?? null) ? $bloque['input'] : ['error' => 'respuesta_claude_invalida'];
             }
         }
 
-        if ($texto === null) {
-            // acá el JSON sí es válido pero ningún bloque es de tipo "text"
-            // (ej. stop_reason distinto de "end_turn", content vacío) —
-            // logueamos la respuesta completa para entender qué devolvió
-            // realmente la API.
-            log_message('error', 'ClaudeExtractor: la respuesta no trae ningún bloque de texto: ' . mb_substr($cuerpoRespuesta, 0, 1000));
+        // camino de respaldo, por si alguna vez Claude ignora la
+        // herramienta y responde en texto plano: mismo parseo tolerante que
+        // se usaba antes de sumar la herramienta.
+        foreach ($bloques as $bloque) {
+            if (($bloque['type'] ?? null) === 'text') {
+                $parsed = json_decode($this->extraerJson((string) $bloque['text']), true);
 
-            return ['error' => 'respuesta_claude_invalida'];
+                if (is_array($parsed)) {
+                    return $parsed;
+                }
+
+                log_message('error', 'ClaudeExtractor: no se pudo parsear el texto de respaldo como JSON: ' . mb_substr((string) $bloque['text'], 0, 1000));
+
+                return ['error' => 'respuesta_claude_invalida'];
+            }
         }
 
-        $parsed = json_decode($this->extraerJson((string) $texto), true);
+        // ni tool_use de extraer_factura ni texto: logueamos la respuesta
+        // completa para entender qué devolvió realmente la API.
+        log_message('error', 'ClaudeExtractor: la respuesta no trae ni tool_use ni texto: ' . mb_substr($cuerpoRespuesta, 0, 1000));
 
-        if (! is_array($parsed)) {
-            // a diferencia de OpenAI (response_format: json_object, forzado
-            // por la API), acá no hay garantía de que la respuesta sea SOLO
-            // el JSON pese a la instrucción del prompt — logueamos el texto
-            // crudo (acotado) para poder ver qué mandó Claude en vez de
-            // quedarnos solo con "no se pudo parsear".
-            log_message('error', 'ClaudeExtractor: no se pudo parsear como JSON: ' . mb_substr((string) $texto, 0, 1000));
-
-            return ['error' => 'respuesta_claude_invalida'];
-        }
-
-        return $parsed;
+        return ['error' => 'respuesta_claude_invalida'];
     }
 
     /**
-     * Claude puede anteponer o envolver el JSON con texto/markdown
-     * (```json ... ```, una aclaración antes) pese a la instrucción del
-     * prompt de devolver "SOLO" el JSON — nos quedamos con lo que hay
-     * entre la primera "{" y la última "}", más tolerante que sacar solo
-     * un bloque de código.
+     * Solo para el camino de respaldo (ver parsearRespuesta): Claude puede
+     * anteponer o envolver el JSON con texto/markdown (```json ... ```, una
+     * aclaración antes) pese a la instrucción del prompt de devolver "SOLO"
+     * el JSON — nos quedamos con lo que hay entre la primera "{" y la
+     * última "}", más tolerante que sacar solo un bloque de código.
      */
     private function extraerJson(string $texto): string
     {

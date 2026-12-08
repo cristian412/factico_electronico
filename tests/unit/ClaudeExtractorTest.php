@@ -26,8 +26,56 @@ final class ClaudeExtractorTest extends CIUnitTestCase
         $this->assertStringContainsString('CRISTIAN RAMON AMARILLA CLOSS', $prompt);
     }
 
+    public function testParseaElBloqueToolUseDeExtraerFactura(): void
+    {
+        // camino principal desde que se sumó la herramienta extraer_factura
+        // (equivalente de Anthropic al response_format:json_object de
+        // OpenAI) — acá el input YA viene como array, sin texto que parsear.
+        $extractor = new ClaudeExtractor(null, 'clave-de-prueba');
+
+        $respuestaClaude = json_encode([
+            'content' => [
+                ['type' => 'tool_use', 'id' => 'toolu_01', 'name' => 'extraer_factura', 'input' => [
+                    'identificador'   => '80099999-1',
+                    'razon_social'    => 'Ferretería Don Pepe SA',
+                    'gravado_10'      => 100000,
+                    'condicion_venta' => 'contado',
+                ]],
+            ],
+        ]);
+
+        $datos = $extractor->parsearRespuesta($respuestaClaude);
+
+        $this->assertSame('80099999-1', $datos['identificador']);
+        $this->assertSame(100000, $datos['gravado_10']);
+    }
+
+    public function testEncuentraElToolUseAunqueVengaDespuesDeTextoExplicativo(): void
+    {
+        // caso real: Claude suele mandar un bloque de texto con su
+        // "razonamiento" antes del tool_use aunque no se le haya pedido —
+        // el tool_use tiene que ganar siempre que esté presente.
+        $extractor = new ClaudeExtractor(null, 'clave-de-prueba');
+
+        $respuestaClaude = json_encode([
+            'content' => [
+                ['type' => 'text', 'text' => 'Analizo la factura: RUC 80099999-1, parece correcto.'],
+                ['type' => 'tool_use', 'id' => 'toolu_01', 'name' => 'extraer_factura', 'input' => [
+                    'identificador' => '80099999-1',
+                ]],
+            ],
+        ]);
+
+        $datos = $extractor->parsearRespuesta($respuestaClaude);
+
+        $this->assertSame('80099999-1', $datos['identificador']);
+    }
+
     public function testParseaLaRespuestaDeClaudeAUnArrayDeCampos(): void
     {
+        // camino de respaldo (sin ningún tool_use en la respuesta) — mismo
+        // parseo tolerante de texto que se usaba antes de sumar la
+        // herramienta.
         $extractor = new ClaudeExtractor(null, 'clave-de-prueba');
 
         $respuestaClaude = json_encode([
