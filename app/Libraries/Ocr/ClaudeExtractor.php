@@ -102,15 +102,39 @@ class ClaudeExtractor implements ExtractorFacturaInterface
             return ['error' => 'respuesta_claude_invalida'];
         }
 
-        // a diferencia de OpenAI (response_format: json_object, forzado por
-        // la API), acá no hay nada que impida que Claude envuelva el JSON en
-        // un bloque ```json ... ``` pese a la instrucción del prompt de
-        // devolver "SOLO" el JSON — se lo sacamos a mano antes de parsear.
-        $texto = trim((string) $texto);
-        $texto = preg_replace('/^```(?:json)?\s*|\s*```$/', '', $texto);
+        $parsed = json_decode($this->extraerJson((string) $texto), true);
 
-        $parsed = json_decode((string) $texto, true);
+        if (! is_array($parsed)) {
+            // a diferencia de OpenAI (response_format: json_object, forzado
+            // por la API), acá no hay garantía de que la respuesta sea SOLO
+            // el JSON pese a la instrucción del prompt — logueamos el texto
+            // crudo (acotado) para poder ver qué mandó Claude en vez de
+            // quedarnos solo con "no se pudo parsear".
+            log_message('error', 'ClaudeExtractor: no se pudo parsear como JSON: ' . mb_substr((string) $texto, 0, 1000));
 
-        return is_array($parsed) ? $parsed : ['error' => 'respuesta_claude_invalida'];
+            return ['error' => 'respuesta_claude_invalida'];
+        }
+
+        return $parsed;
+    }
+
+    /**
+     * Claude puede anteponer o envolver el JSON con texto/markdown
+     * (```json ... ```, una aclaración antes) pese a la instrucción del
+     * prompt de devolver "SOLO" el JSON — nos quedamos con lo que hay
+     * entre la primera "{" y la última "}", más tolerante que sacar solo
+     * un bloque de código.
+     */
+    private function extraerJson(string $texto): string
+    {
+        $texto  = trim($texto);
+        $inicio = strpos($texto, '{');
+        $fin    = strrpos($texto, '}');
+
+        if ($inicio === false || $fin === false || $fin < $inicio) {
+            return $texto;
+        }
+
+        return substr($texto, $inicio, $fin - $inicio + 1);
     }
 }

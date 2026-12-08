@@ -65,6 +65,25 @@ final class ClaudeExtractorTest extends CIUnitTestCase
         $this->assertSame('80099999-1', $datos['identificador']);
     }
 
+    public function testParseaLaRespuestaAunqueClaudeAnteponeTexto(): void
+    {
+        // peor caso que el bloque de código: texto explicativo ANTES del
+        // JSON, sin ninguna marca que lo delimite — es lo que realmente
+        // pasó en producción (7 de 13 páginas fallaron con
+        // "respuesta_claude_invalida" antes de este fix).
+        $extractor = new ClaudeExtractor(null, 'clave-de-prueba');
+
+        $respuestaClaude = json_encode([
+            'content' => [
+                ['type' => 'text', 'text' => 'Acá está el JSON extraído de la factura:' . "\n\n" . json_encode(['identificador' => '80099999-1'])],
+            ],
+        ]);
+
+        $datos = $extractor->parsearRespuesta($respuestaClaude);
+
+        $this->assertSame('80099999-1', $datos['identificador']);
+    }
+
     public function testUnaRespuestaMalFormadaDaError(): void
     {
         $extractor = new ClaudeExtractor(null, 'clave-de-prueba');
