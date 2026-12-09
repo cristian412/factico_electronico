@@ -165,6 +165,9 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
       </tbody>
     </table>
   </div>
+  <div style="padding:0 22px 16px;display:flex;justify-content:flex-end">
+    <button type="button" class="btn btn-primary btn-sm" id="btnAbrirPresentarDjIva">Presentar DJ IVA</button>
+  </div>
 </div>
 
 <div class="card" style="margin-bottom:20px">
@@ -255,6 +258,37 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     </div>
   <?php endif; ?>
 </div>
+
+<!-- ============ modal: Presentar DJ IVA (progreso en vivo) ============ -->
+<dialog id="dialogPresentarDjIva" style="border:none;border-radius:10px;padding:0;max-width:460px;width:90%">
+  <div style="padding:20px">
+    <h3 style="margin-top:0">Presentar DJ IVA</h3>
+    <div id="presentarDjIvaIntro">
+      <p class="hint">
+        Presenta el Formulario 120 (IVA General) ante Marangatú con las casillas de la tabla de arriba
+        (10, 151, 35, 32 y 46). Es un login real contra Marangatú y puede tardar más de un minuto.
+        Una vez presentada, la DJ queda registrada en Marangatú y no se puede deshacer desde acá.
+      </p>
+      <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" class="btn btn-ghost" data-cerrar-dialog="dialogPresentarDjIva">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="btnIniciarPresentarDjIva">Presentar</button>
+      </div>
+    </div>
+
+    <div id="presentarDjIvaProgresoWrap" style="display:none">
+      <p class="hint" id="presentarDjIvaPaso">Iniciando…</p>
+      <div style="background:var(--paper-100);border-radius:999px;height:10px;overflow:hidden;margin:14px 0">
+        <div id="presentarDjIvaBarra" style="background:var(--accent);height:100%;width:0%;transition:width .4s ease"></div>
+      </div>
+      <p class="hint" id="presentarDjIvaEta" style="color:var(--ink-400)">Esto puede tardar más de un minuto. No cierres esta ventana.</p>
+      <div id="presentarDjIvaOkWrap" class="alert alert-success" style="display:none;margin-top:14px"></div>
+      <div id="presentarDjIvaErrorWrap" class="alert alert-error" style="display:none;margin-top:14px"></div>
+      <div id="presentarDjIvaCerrarWrap" style="display:none;margin-top:16px;text-align:right">
+        <button type="button" class="btn btn-primary" data-cerrar-dialog="dialogPresentarDjIva">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</dialog>
 
 <!-- ============ modal de pantalla completa para revisar un comprobante ============ -->
 <dialog id="dialogComprobante" style="border:none;padding:0;width:100vw;height:100vh;max-width:100vw;max-height:100vh;margin:0">
@@ -725,6 +759,151 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
   const btnCopiarWhatsapp = document.getElementById('btnCopiarWhatsapp');
   if (btnCopiarWhatsapp) {
     btnCopiarWhatsapp.addEventListener('click', () => copiarAlPortapapeles(btnCopiarWhatsapp, btnCopiarWhatsapp.dataset.texto, '✅ Copiado'));
+  }
+
+  // ---------- Presentar DJ IVA: mismo patrón de job + polling que
+  // "Consultar Marangatú" (ver empresas/panel.php) — el microservicio
+  // devuelve un job_id de inmediato y se consulta el progreso real cada
+  // 3s, porque el login + llenado real contra Marangatú tarda más de lo
+  // que aguanta una sola request síncrona.
+  const dialogDjIva      = document.getElementById('dialogPresentarDjIva');
+  const introDjIva        = document.getElementById('presentarDjIvaIntro');
+  const progresoDjIvaW    = document.getElementById('presentarDjIvaProgresoWrap');
+  const btnAbrirDjIva     = document.getElementById('btnAbrirPresentarDjIva');
+  const btnIniciarDjIva   = document.getElementById('btnIniciarPresentarDjIva');
+  const pasoDjIvaTexto    = document.getElementById('presentarDjIvaPaso');
+  const barraDjIva        = document.getElementById('presentarDjIvaBarra');
+  const etaDjIvaTexto     = document.getElementById('presentarDjIvaEta');
+  const okDjIvaWrap       = document.getElementById('presentarDjIvaOkWrap');
+  const errorDjIvaWrap    = document.getElementById('presentarDjIvaErrorWrap');
+  const cerrarDjIvaWrap   = document.getElementById('presentarDjIvaCerrarWrap');
+
+  if (btnAbrirDjIva) {
+    let csrfDjIva   = csrfInputGlobal ? csrfInputGlobal.value : '';
+    let inicioDjIvaMs = null;
+    let djIvaCancelado = false;
+
+    btnAbrirDjIva.addEventListener('click', () => {
+      djIvaCancelado = false;
+      introDjIva.style.display = '';
+      progresoDjIvaW.style.display = 'none';
+      okDjIvaWrap.style.display = 'none';
+      errorDjIvaWrap.style.display = 'none';
+      cerrarDjIvaWrap.style.display = 'none';
+      dialogDjIva.showModal();
+    });
+
+    dialogDjIva.addEventListener('close', () => { djIvaCancelado = true; });
+
+    function formatoEtaDjIva(segundos) {
+      if (segundos < 60) return `~${Math.max(1, Math.round(segundos))}s restantes`;
+      return `~${Math.round(segundos / 60)} min restantes`;
+    }
+
+    function actualizarProgresoDjIva(estado) {
+      const totales     = estado.pasos_totales || 3;
+      const completados = estado.pasos_completados || 0;
+      const pct = Math.round((completados / totales) * 100);
+      barraDjIva.style.width = pct + '%';
+      pasoDjIvaTexto.textContent = estado.paso_actual || 'Procesando…';
+
+      if (completados > 0 && inicioDjIvaMs) {
+        const transcurridoS = (Date.now() - inicioDjIvaMs) / 1000;
+        const restanteS = (transcurridoS / completados) * (totales - completados);
+        etaDjIvaTexto.textContent = formatoEtaDjIva(restanteS) + ' (aproximado)';
+      }
+    }
+
+    function terminarDjIvaConError(mensaje) {
+      barraDjIva.style.width = '100%';
+      pasoDjIvaTexto.textContent = 'Terminó con error';
+      etaDjIvaTexto.textContent = '';
+      errorDjIvaWrap.style.display = '';
+      errorDjIvaWrap.textContent = '❌ ' + mensaje;
+      cerrarDjIvaWrap.style.display = '';
+    }
+
+    function terminarDjIvaOk(resultado) {
+      barraDjIva.style.width = '100%';
+      etaDjIvaTexto.textContent = '';
+      okDjIvaWrap.style.display = '';
+      if (resultado && resultado.duplicada) {
+        pasoDjIvaTexto.textContent = 'Ya estaba presentada';
+        okDjIvaWrap.textContent = 'ℹ️ Marangatú ya tenía una DJ presentada para este período — no se presentó una nueva.';
+      } else {
+        pasoDjIvaTexto.textContent = 'Declaración presentada';
+        const numero = resultado && resultado.numero_orden ? resultado.numero_orden : '—';
+        okDjIvaWrap.textContent = `✅ Presentada correctamente. N° de orden: ${numero}.`;
+      }
+      cerrarDjIvaWrap.style.display = '';
+    }
+
+    async function pollearDjIva(jobId) {
+      if (djIvaCancelado) return;
+
+      let estado;
+      try {
+        const r = await fetch(`<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/presentar-dj-iva/estado') ?>/${jobId}`, {
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        });
+        estado = await r.json();
+      } catch (err) {
+        if (!djIvaCancelado) setTimeout(() => pollearDjIva(jobId), 3000);
+        return;
+      }
+
+      if (!estado.ok) {
+        terminarDjIvaConError(estado.error || 'No se pudo consultar el estado.');
+        return;
+      }
+
+      if (estado.estado === 'completo') {
+        terminarDjIvaOk(estado.resultado);
+        return;
+      }
+
+      if (estado.estado === 'error') {
+        terminarDjIvaConError(estado.error || 'La presentación terminó con error.');
+        return;
+      }
+
+      actualizarProgresoDjIva(estado);
+      if (!djIvaCancelado) setTimeout(() => pollearDjIva(jobId), 3000);
+    }
+
+    btnIniciarDjIva.addEventListener('click', async () => {
+      introDjIva.style.display = 'none';
+      progresoDjIvaW.style.display = '';
+      okDjIvaWrap.style.display = 'none';
+      errorDjIvaWrap.style.display = 'none';
+      cerrarDjIvaWrap.style.display = 'none';
+      barraDjIva.style.width = '0%';
+      pasoDjIvaTexto.textContent = 'Iniciando sesión en Marangatú…';
+      etaDjIvaTexto.textContent = 'Esto puede tardar más de un minuto. No cierres esta ventana.';
+      inicioDjIvaMs = Date.now();
+
+      try {
+        const r = await fetch(`<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/presentar-dj-iva/iniciar') ?>`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            '<?= esc(csrf_header()) ?>': csrfDjIva,
+          },
+        });
+        const res = await r.json();
+        if (res.csrf_token) csrfDjIva = res.csrf_token;
+
+        if (!res.ok) {
+          terminarDjIvaConError(res.error || 'No se pudo iniciar la presentación.');
+          return;
+        }
+
+        pollearDjIva(res.job_id);
+      } catch (err) {
+        terminarDjIvaConError('Error de red iniciando la presentación.');
+      }
+    });
   }
 })();
 </script>

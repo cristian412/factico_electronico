@@ -341,6 +341,135 @@ class MarangatuClient
     }
 
     /**
+     * Arranca "Presentar Declaración" (IVA General, formulario 120) en el
+     * microservicio y devuelve de inmediato un job_id -- el frontend hace
+     * polling con obtenerEstadoPresentacionDjIva() para ver el progreso
+     * real (mismo diseño que iniciarConsultaTodo()).
+     *
+     * A DIFERENCIA de iniciarConsultaTodo() (una consulta), esto PRESENTA
+     * una declaración real ante el SET -- ver el docblock de
+     * presentar_declaracion_iva() en el microservicio: el paso final
+     * (click en "Presentar Declaración" y su diálogo de confirmación) no
+     * se probó de punta a punta todavía, para no presentar una DJ de
+     * prueba real.
+     *
+     * $casillas: ['10' => 0, '151' => 0, '35' => 1914039, '32' => 22000, '46' => 18363, ...]
+     *
+     * @return array{ok: bool, job_id?: string, pasos_totales?: int, error?: string}
+     */
+    public function iniciarPresentacionDjIva(array $empresa, int $anio, int $mes, array $casillas): array
+    {
+        if (empty($empresa['marangatu_pass'])) {
+            return ['ok' => false, 'error' => 'Esta empresa no tiene configurada la clave de Marangatú (Editar empresa → Portales fiscales).'];
+        }
+
+        try {
+            $response = $this->http->request('POST', $this->baseUrl . '/presentar-dj-iva/iniciar', [
+                'headers' => [
+                    'Content-Type'   => 'application/json',
+                    'X-Internal-Key' => $this->internalKey,
+                ],
+                'json'    => [
+                    'usuario'  => $empresa['ruc'],
+                    'clave'    => $empresa['marangatu_pass'],
+                    'anio'     => $anio,
+                    'mes'      => $mes,
+                    'casillas' => $casillas,
+                ],
+                'timeout' => 90,
+            ]);
+
+            $decodificado = json_decode((string) $response->getBody(), true);
+            if (is_array($decodificado) && ! empty($decodificado['ok'])) {
+                return ['ok' => true, 'job_id' => $decodificado['job_id'], 'pasos_totales' => $decodificado['pasos_totales']];
+            }
+
+            return ['ok' => false, 'error' => is_array($decodificado) ? ($decodificado['error'] ?? 'Respuesta inesperada de la API') : 'Respuesta no-JSON de la API'];
+        } catch (Throwable $e) {
+            log_message('error', 'MarangatuClient::iniciarPresentacionDjIva: ' . $e->getMessage());
+
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Progreso/resultado de un job iniciado con iniciarPresentacionDjIva().
+     * La primera vez que ve el job en estado 'completo' (sin duplicada) lo
+     * guarda en `declaraciones_juradas` vía guardarDeclaracionPresentada(),
+     * y lo deja registrado en `marangatu_consultas` para auditoría (mismo
+     * patrón que obtenerEstadoConsultaTodo()).
+     *
+     * @return array{ok: bool, estado?: string, paso_actual?: string, pasos_completados?: int, pasos_totales?: int, resultado?: array, error?: string}
+     */
+    public function obtenerEstadoPresentacionDjIva(array $empresa, string $jobId, string $periodo): array
+    {
+        try {
+            $response = $this->http->request('GET', $this->baseUrl . '/presentar-dj-iva/estado/' . rawurlencode($jobId), [
+                'headers' => ['X-Internal-Key' => $this->internalKey],
+                'timeout' => 20,
+            ]);
+
+            $decodificado = json_decode((string) $response->getBody(), true);
+            if (! is_array($decodificado) || empty($decodificado['ok'])) {
+                return ['ok' => false, 'error' => is_array($decodificado) ? ($decodificado['error'] ?? 'Respuesta inesperada de la API') : 'Respuesta no-JSON de la API'];
+            }
+
+            if (in_array($decodificado['estado'] ?? null, ['completo', 'error'], true)) {
+                $this->registrarPresentacionDjUnaVez($empresa, $jobId, $periodo, $decodificado);
+            }
+
+            unset($decodificado['ok']);
+
+            return ['ok' => true] + $decodificado;
+        } catch (Throwable $e) {
+            log_message('error', 'MarangatuClient::obtenerEstadoPresentacionDjIva: ' . $e->getMessage());
+
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    private function registrarPresentacionDjUnaVez(array $empresa, string $jobId, string $periodo, array $estado): void
+    {
+        $modelo = model(MarangatuConsulta::class);
+
+        $yaRegistrado = $modelo
+            ->where('empresa_id', (int) $empresa['id'])
+            ->where('tipo', 'presentar_dj_iva')
+            ->like('parametros', $jobId)
+            ->first();
+
+        if ($yaRegistrado) {
+            return;
+        }
+
+        $exitoso   = ($estado['estado'] ?? null) === 'completo';
+        $resultado = $exitoso ? ($estado['resultado'] ?? null) : null;
+
+        if ($exitoso && $resultado && empty($resultado['duplicada'])) {
+            $this->guardarDeclaracionPresentada([
+                'ruc'                => $empresa['ruc'],
+                'periodo'            => str_replace('-', '', $periodo),
+                'impuesto'           => '211',
+                'formulario'         => $resultado['formulario'] ?? '120',
+                'numero_orden'       => $resultado['numero_orden'] ?? '',
+                'control'            => $resultado['control'] ?? null,
+                'fecha_presentacion' => $resultado['fecha_presentacion'] ?? date('Y-m-d H:i:s'),
+                'presentado_por'     => $resultado['presentado_por'] ?? null,
+                'casillas'           => $resultado['casillas'] ?? [],
+            ]);
+        }
+
+        $modelo->insert([
+            'empresa_id'  => (int) $empresa['id'],
+            'tipo'        => 'presentar_dj_iva',
+            'parametros'  => json_encode(['job_id' => $jobId, 'periodo' => $periodo], JSON_UNESCAPED_UNICODE),
+            'exitoso'     => $exitoso ? 1 : 0,
+            'respuesta'   => json_encode($exitoso ? $resultado : ($estado['error'] ?? null), JSON_UNESCAPED_UNICODE),
+            'duracion_ms' => null,
+        ]);
+    }
+
+    /**
      * Guarda en `declaraciones_juradas` el resultado de una DJ ya
      * presentada ante Marangatú (a mano hoy; a futuro, desde el botón
      * automático). Busca la empresa dueña por RUC dentro del contador

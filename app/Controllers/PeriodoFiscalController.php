@@ -412,6 +412,49 @@ class PeriodoFiscalController extends BaseController
         return $this->response->download($rutaZip, null)->setFileName($nombreArchivo);
     }
 
+    /**
+     * Arranca "Presentar DJ IVA" (formulario 120) en el microservicio de
+     * Marangatú con las mismas casillas que muestra la tabla "Casillas de
+     * la Declaración Jurada" del período -- ver resumenIva(). El frontend
+     * hace polling con presentarDjIvaEstado() para el progreso real.
+     */
+    public function presentarDjIvaIniciar($empresaId, $periodo)
+    {
+        $empresa = $this->empresaOFalla($empresaId);
+
+        $aprobados = model(Comprobante::class)
+            ->where('empresa_id', $empresaId)
+            ->where('periodo', $periodo)
+            ->where('estado_verificacion', 'aprobado')
+            ->findAll();
+
+        $resumenIva = $this->resumenIva($aprobados, (int) $empresaId, $periodo);
+
+        [$anio, $mes] = array_map('intval', explode('-', $periodo));
+
+        $casillas = [
+            '10'  => $resumenIva['ventas']['base_imponible_10'],
+            '151' => $resumenIva['ventas']['base_imponible_5'],
+            '35'  => $resumenIva['compras']['base_imponible_10'],
+            '32'  => $resumenIva['compras']['base_imponible_5'],
+            '46'  => $resumenIva['saldo_favor_anterior'],
+        ];
+
+        $resultado = (new \App\Libraries\Integraciones\MarangatuClient())->iniciarPresentacionDjIva($empresa, $anio, $mes, $casillas);
+
+        return $this->response->setJSON($resultado + ['csrf_token' => csrf_hash()]);
+    }
+
+    /** Progreso/resultado de un job iniciado con presentarDjIvaIniciar(). */
+    public function presentarDjIvaEstado($empresaId, $periodo, $jobId)
+    {
+        $empresa = $this->empresaOFalla($empresaId);
+
+        $resultado = (new \App\Libraries\Integraciones\MarangatuClient())->obtenerEstadoPresentacionDjIva($empresa, $jobId, $periodo);
+
+        return $this->response->setJSON($resultado);
+    }
+
     private function resumenGeneral(array $todos, array $pendientes, array $aprobados, array $rechazados): array
     {
         return [
