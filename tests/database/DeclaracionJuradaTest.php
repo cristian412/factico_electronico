@@ -42,14 +42,14 @@ final class DeclaracionJuradaTest extends CIUnitTestCase
     private function resumen(array $overrides = []): array
     {
         return array_merge([
-            'ruc'                => '9446080',
+            'ruc'                => '1234567',
             'periodo'            => '202611',
             'impuesto'           => '211',
             'formulario'         => '120 V4',
-            'numero_orden'       => '12093717059',
-            'control'            => '97e908ff',
+            'numero_orden'       => '11111111111',
+            'control'            => 'abcd1234',
             'fecha_presentacion' => '2026-12-09 17:01:00',
-            'presentado_por'     => 'INTER',
+            'presentado_por'     => 'TEST',
             'casillas'           => ['10' => 0, '151' => 0, '35' => 1914039, '32' => 22000, '46' => 18363],
         ], $overrides);
     }
@@ -59,7 +59,7 @@ final class DeclaracionJuradaTest extends CIUnitTestCase
         $contador = $this->crearContador('dj@test.local');
         TenantContext::set($contador['id']);
 
-        $empresaId = model(Empresa::class)->insert(['contador_id' => $contador['id'], 'razon_social' => 'Leandro Borges', 'ruc' => '9446080'], true);
+        $empresaId = model(Empresa::class)->insert(['contador_id' => $contador['id'], 'razon_social' => 'Empresa de prueba', 'ruc' => '1234567'], true);
 
         $resultado = (new MarangatuClient())->guardarDeclaracionPresentada($this->resumen());
 
@@ -69,7 +69,7 @@ final class DeclaracionJuradaTest extends CIUnitTestCase
         $this->assertSame($empresaId, $fila['empresa_id']);
         $this->assertSame('2026-11', $fila['periodo']);
         $this->assertSame('211', $fila['impuesto']);
-        $this->assertSame('12093717059', $fila['numero_orden']);
+        $this->assertSame('11111111111', $fila['numero_orden']);
         $this->assertSame(['10' => 0, '151' => 0, '35' => 1914039, '32' => 22000, '46' => 18363], $fila['casillas']);
     }
 
@@ -90,7 +90,7 @@ final class DeclaracionJuradaTest extends CIUnitTestCase
         $contador = $this->crearContador('dj-dup@test.local');
         TenantContext::set($contador['id']);
 
-        model(Empresa::class)->insert(['contador_id' => $contador['id'], 'razon_social' => 'Leandro Borges', 'ruc' => '9446080'], true);
+        model(Empresa::class)->insert(['contador_id' => $contador['id'], 'razon_social' => 'Empresa de prueba', 'ruc' => '1234567'], true);
 
         $primero  = (new MarangatuClient())->guardarDeclaracionPresentada($this->resumen());
         $segundo  = (new MarangatuClient())->guardarDeclaracionPresentada($this->resumen(['numero_orden' => '99999']));
