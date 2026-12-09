@@ -2,6 +2,8 @@
 
 namespace App\Libraries\Integraciones;
 
+use App\Models\DeclaracionJurada;
+use App\Models\Empresa;
 use App\Models\MarangatuConsulta;
 use CodeIgniter\HTTP\CURLRequest;
 use Config\Integraciones;
@@ -336,6 +338,57 @@ class MarangatuClient
         ]);
 
         return $exitoso ? $resultado : ['ok' => false, 'error' => $error ?? 'Error desconocido'];
+    }
+
+    /**
+     * Guarda en `declaraciones_juradas` el resultado de una DJ ya
+     * presentada ante Marangatú (a mano hoy; a futuro, desde el botón
+     * automático). Busca la empresa dueña por RUC dentro del contador
+     * (tenant) activo -- si no existe como empresa en FACTICO, no inserta
+     * nada y lo informa, en vez de adivinar o crear una empresa nueva.
+     *
+     * $resumen: {ruc, periodo (AAAAMM), impuesto, formulario, numero_orden,
+     * control, fecha_presentacion (Y-m-d H:i:s), presentado_por, casillas}
+     *
+     * @return array{ok: bool, id?: int, error?: string}
+     */
+    public function guardarDeclaracionPresentada(array $resumen): array
+    {
+        $empresa = model(Empresa::class)->where('ruc', $resumen['ruc'])->first();
+        if (! $empresa) {
+            return ['ok' => false, 'error' => "No existe una empresa con RUC {$resumen['ruc']} en FACTICO."];
+        }
+
+        $periodo = substr((string) $resumen['periodo'], 0, 4) . '-' . substr((string) $resumen['periodo'], 4, 2);
+
+        $modelo    = model(DeclaracionJurada::class);
+        $existente = $modelo
+            ->where('empresa_id', $empresa['id'])
+            ->where('periodo', $periodo)
+            ->where('impuesto', $resumen['impuesto'])
+            ->first();
+
+        $datos = [
+            'empresa_id'         => $empresa['id'],
+            'periodo'            => $periodo,
+            'impuesto'           => $resumen['impuesto'],
+            'formulario'         => $resumen['formulario'],
+            'numero_orden'       => $resumen['numero_orden'],
+            'control'            => $resumen['control'] ?? null,
+            'fecha_presentacion' => $resumen['fecha_presentacion'],
+            'presentado_por'     => $resumen['presentado_por'] ?? null,
+            'casillas'           => $resumen['casillas'] ?? [],
+        ];
+
+        if ($existente) {
+            $modelo->update($existente['id'], $datos);
+
+            return ['ok' => true, 'id' => $existente['id']];
+        }
+
+        $id = $modelo->insert($datos);
+
+        return $id ? ['ok' => true, 'id' => $id] : ['ok' => false, 'error' => 'No se pudo guardar la declaración.'];
     }
 
     private function registrarConsultaTodoUnaVez(array $empresa, string $jobId, array $estado): void
