@@ -132,6 +132,42 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
 </div>
 
 <div class="card" style="margin-bottom:20px">
+  <div class="card-head"><h3>Casillas de la Declaración Jurada</h3></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Casilla</th><th>Concepto</th><th class="num">Monto</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="strong">10</td>
+          <td>Ventas Base Imponible al 10%</td>
+          <td class="num"><?= number_format($resumenIva['ventas']['base_imponible_10'], 0, ',', '.') ?></td>
+        </tr>
+        <tr>
+          <td class="strong">151</td>
+          <td>Ventas Base Imponible al 5%</td>
+          <td class="num"><?= number_format($resumenIva['ventas']['base_imponible_5'], 0, ',', '.') ?></td>
+        </tr>
+        <tr>
+          <td class="strong">35</td>
+          <td>Compras Base Imponible al 10%</td>
+          <td class="num"><?= number_format($resumenIva['compras']['base_imponible_10'], 0, ',', '.') ?></td>
+        </tr>
+        <tr>
+          <td class="strong">32</td>
+          <td>Compras Base Imponible al 5%</td>
+          <td class="num"><?= number_format($resumenIva['compras']['base_imponible_5'], 0, ',', '.') ?></td>
+        </tr>
+        <tr>
+          <td class="strong">46</td>
+          <td>Saldo del período anterior</td>
+          <td class="num"><?= number_format($resumenIva['saldo_favor_anterior'], 0, ',', '.') ?></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:20px">
   <div class="card-head"><h3>Documentos</h3><span class="tag"><?= count($documentosPeriodo) ?></span></div>
   <div style="padding:16px 22px">
     <?php if ($documentosPeriodo): ?>
