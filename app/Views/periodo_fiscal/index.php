@@ -87,18 +87,41 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
           <td class="num strong"><?= number_format($d['iva_5'], 0, ',', '.') ?></td>
           <td class="num strong"><?= number_format($d['exento'], 0, ',', '.') ?></td>
         </tr>
+        <?php if ($resumenIva['saldo_favor_anterior'] > 0): ?>
+          <tr title="Saldo a favor del contribuyente que quedó del período anterior — se descuenta del IVA de este período">
+            <td class="strong">Saldo a favor mes anterior</td>
+            <td class="num">—</td>
+            <td class="num">—</td>
+            <td class="num strong" style="color:var(--success-600)">-<?= number_format($resumenIva['saldo_favor_anterior'], 0, ',', '.') ?></td>
+            <td class="num">—</td>
+            <td class="num">—</td>
+            <td class="num">—</td>
+            <td class="num">—</td>
+          </tr>
+          <tr style="border-top:2px solid var(--line)">
+            <td class="strong">Total del período</td>
+            <td class="num strong"><?= number_format($d['gravado_10'], 0, ',', '.') ?></td>
+            <td class="num strong"><?= number_format($d['base_imponible_10'], 0, ',', '.') ?></td>
+            <td class="num strong"><?= number_format($d['iva_10'] - $resumenIva['saldo_favor_anterior'], 0, ',', '.') ?></td>
+            <td class="num strong"><?= number_format($d['gravado_5'], 0, ',', '.') ?></td>
+            <td class="num strong"><?= number_format($d['base_imponible_5'], 0, ',', '.') ?></td>
+            <td class="num strong"><?= number_format($d['iva_5'], 0, ',', '.') ?></td>
+            <td class="num strong"><?= number_format($d['exento'], 0, ',', '.') ?></td>
+          </tr>
+        <?php endif; ?>
       </tbody>
     </table>
   </div>
   <?php $netoIva = $resumenIva['neto_iva']; ?>
   <div style="padding:14px 22px 18px">
+    <?php $conArrastre = $resumenIva['saldo_favor_anterior'] > 0 ? ' (incluye Gs. ' . number_format($resumenIva['saldo_favor_anterior'], 0, ',', '.') . ' de saldo a favor del mes anterior)' : ''; ?>
     <?php if ($netoIva > 0): ?>
       <div class="alert alert-error" style="margin:0">
-        <b>IVA a favor del Fisco: Gs. <?= number_format($netoIva, 0, ',', '.') ?></b> — es lo que hay que pagar en la declaración de este período (IVA 10% + IVA 5%, Ventas menos Compras).
+        <b>IVA a favor del Fisco: Gs. <?= number_format($netoIva, 0, ',', '.') ?></b> — es lo que hay que pagar en la declaración de este período (IVA 10% + IVA 5%, Ventas menos Compras)<?= $conArrastre ?>.
       </div>
     <?php elseif ($netoIva < 0): ?>
       <div class="alert alert-success" style="margin:0">
-        <b>IVA a favor del Contribuyente: Gs. <?= number_format(abs($netoIva), 0, ',', '.') ?></b> — saldo a favor para el período (IVA 10% + IVA 5%, Ventas menos Compras).
+        <b>IVA a favor del Contribuyente: Gs. <?= number_format(abs($netoIva), 0, ',', '.') ?></b> — saldo a favor para el período (IVA 10% + IVA 5%, Ventas menos Compras)<?= $conArrastre ?>.
       </div>
     <?php else: ?>
       <div class="alert" style="margin:0;background:var(--paper-100)">

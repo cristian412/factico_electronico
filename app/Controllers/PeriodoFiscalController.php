@@ -54,7 +54,7 @@ class PeriodoFiscalController extends BaseController
         }
 
         $documentosPeriodo = $this->documentosDelPeriodo((int) $empresaId, $periodo);
-        $resumenIva        = $this->resumenIva($aprobados);
+        $resumenIva        = $this->resumenIva($aprobados, (int) $empresaId, $periodo);
 
         return view('periodo_fiscal/index', [
             'titulo'        => 'Período fiscal ' . $periodo,
@@ -424,8 +424,13 @@ class PeriodoFiscalController extends BaseController
         ];
     }
 
-    /** Solo sobre aprobados — son los que cuentan para la declaración de IVA (punto 5 del pedido). */
-    private function resumenIva(array $aprobados): array
+    /**
+     * Solo sobre aprobados — son los que cuentan para la declaración de IVA
+     * (punto 5 del pedido). $profundidadMax limita cuántos períodos hacia
+     * atrás se puede ir arrastrando saldo a favor (ver saldoFavorAnterior),
+     * para no recorrer todo el historial de la empresa en cada carga.
+     */
+    private function resumenIva(array $aprobados, int $empresaId, string $periodo, int $profundidadMax = 36): array
     {
         $resumen = [
             'compras' => ['gravado_10' => 0, 'base_imponible_10' => 0, 'iva_10' => 0, 'gravado_5' => 0, 'base_imponible_5' => 0, 'iva_5' => 0, 'exento' => 0],
@@ -467,9 +472,47 @@ class PeriodoFiscalController extends BaseController
         // es la base imponible, no el impuesto, y "Exento" no genera
         // crédito/débito fiscal. Positivo = el contribuyente le debe ese
         // monto al Fisco; negativo = saldo a favor del contribuyente.
-        $resumen['neto_iva'] = $resumen['diferencia']['iva_10'] + $resumen['diferencia']['iva_5'];
+        $netoPropio = $resumen['diferencia']['iva_10'] + $resumen['diferencia']['iva_5'];
+
+        // Arrastre: si el período anterior cerró a favor del contribuyente,
+        // ese crédito se resta acá (pedido explícito, 2026-12-09) — "neto_iva"
+        // pasa a ser el saldo final del período, ya con el arrastre aplicado.
+        $resumen['saldo_favor_anterior'] = $this->saldoFavorAnterior($empresaId, $periodo, $profundidadMax);
+        $resumen['neto_iva_propio']      = $netoPropio;
+        $resumen['neto_iva']             = $netoPropio - $resumen['saldo_favor_anterior'];
 
         return $resumen;
+    }
+
+    /**
+     * Saldo a favor del contribuyente que viene arrastrado de períodos
+     * anteriores (crédito fiscal que no se "pierde" de un mes a otro, se
+     * sigue restando hasta consumirse). Recursivo porque el saldo del mes
+     * anterior puede a su vez traer arrastre de meses más viejos todavía;
+     * corta apenas un período no tiene comprobantes aprobados (no hay más
+     * historial que arrastrar) o se agota $profundidadMax.
+     */
+    private function saldoFavorAnterior(int $empresaId, string $periodo, int $profundidadMax): int
+    {
+        if ($profundidadMax <= 0) {
+            return 0;
+        }
+
+        $periodoAnterior = date('Y-m', strtotime($periodo . '-01 -1 month'));
+
+        $aprobadosAnterior = model(Comprobante::class)
+            ->where('empresa_id', $empresaId)
+            ->where('periodo', $periodoAnterior)
+            ->where('estado_verificacion', 'aprobado')
+            ->findAll();
+
+        if (! $aprobadosAnterior) {
+            return 0;
+        }
+
+        $resumenAnterior = $this->resumenIva($aprobadosAnterior, $empresaId, $periodoAnterior, $profundidadMax - 1);
+
+        return $resumenAnterior['neto_iva'] < 0 ? (int) abs($resumenAnterior['neto_iva']) : 0;
     }
 
     private function empresaOFalla($empresaId): array
