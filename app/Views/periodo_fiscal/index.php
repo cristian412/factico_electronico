@@ -26,7 +26,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     <button type="button" class="btn btn-ghost" id="btnAbrirImagenes">Subir imágenes</button>
     <button type="button" class="btn btn-primary" id="btnAbrirMarangatu">Importar Marangatú</button>
     <?php if ($periodoTerminado): ?>
-      <button type="button" class="btn btn-ghost" id="btnAbrirComprobantesVirtuales" title="Corre ahora, para esta empresa y este período, el bot mensual que baja de Marangatú los comprobantes virtuales de Compras y Ventas y los imputa">Procesar comprobantes virtuales</button>
+      <button type="button" class="btn btn-ghost" id="btnAbrirComprobantesVirtuales" data-abrir-importacion title="Corre ahora, para esta empresa y este período, el bot mensual que baja de Marangatú los comprobantes virtuales de Compras y Ventas y los imputa">Importación automática</button>
     <?php endif; ?>
     <?php if ($registroSetHabilitado): ?>
       <a href="<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/registro-set') ?>" class="btn btn-danger" title="Descarga el .zip con el Registro SET del período (solo comprobantes aprobados y no virtuales/electrónicos)">Descargar Registro SET</a>
@@ -38,6 +38,37 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
 
 <?php if ($verificado): ?>
   <div class="alert alert-success">✅ No quedan más comprobantes pendientes de verificación en este período.</div>
+<?php endif; ?>
+
+<?php // ---------- Resultado de la última importación automática de Marangatú (cron o botón) ?>
+<?php if ($jobComprobantesEnCurso): ?>
+  <div class="alert" style="background:var(--warn-soft);color:var(--warn-600);display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px">
+    <span>⏳ Hay una importación automática de Marangatú en curso para esta empresa.</span>
+    <button type="button" class="btn btn-ghost btn-sm" data-abrir-importacion data-job="<?= esc($jobComprobantesEnCurso) ?>">Ver progreso</button>
+  </div>
+<?php elseif ($estadoImportacion): ?>
+  <div class="alert <?= $estadoImportacion['ok'] ? 'alert-success' : 'alert-error' ?>" style="margin-bottom:16px">
+    <div style="display:flex;gap:12px;align-items:flex-start;justify-content:space-between">
+      <strong>
+        <?= $estadoImportacion['ok'] ? '✅ La importación automática de Marangatú de este período fue satisfactoria' : '❌ La importación automática de Marangatú de este período tuvo errores' ?>
+        <span style="font-weight:400">(último intento: <?= esc($estadoImportacion['fecha']) ?>)</span>
+      </strong>
+      <?php if ($periodoTerminado): ?>
+        <button type="button" class="btn btn-ghost btn-sm" data-abrir-importacion><?= $estadoImportacion['ok'] ? 'Importar de nuevo' : 'Reintentar' ?></button>
+      <?php endif; ?>
+    </div>
+    <ul style="margin:8px 0 0;padding-left:18px">
+      <?php foreach ($estadoImportacion['pasos'] as $paso): ?>
+        <li><?= $paso['ok'] ? '✅' : '❌' ?> <strong><?= esc($paso['etiqueta']) ?>:</strong> <?= esc($paso['detalle']) ?>
+          <?php if ($paso['fecha'] !== $estadoImportacion['fecha']): ?><span style="opacity:.7">(<?= esc($paso['fecha']) ?>)</span><?php endif; ?></li>
+      <?php endforeach; ?>
+    </ul>
+  </div>
+<?php elseif ($periodoTerminado): ?>
+  <div class="alert" style="background:var(--paper-100);display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px">
+    <span>ℹ️ Todavía no hay ninguna importación automática de Marangatú para este período.</span>
+    <button type="button" class="btn btn-ghost btn-sm" data-abrir-importacion>Importar ahora</button>
+  </div>
 <?php endif; ?>
 
 <div class="kpi-row">
@@ -270,7 +301,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
 <!-- ============ modal: Procesar comprobantes virtuales (log en vivo) ============ -->
 <dialog id="dialogComprobantesVirtuales" style="border:none;border-radius:10px;padding:0;max-width:720px;width:94%">
   <div style="padding:20px">
-    <h3 style="margin-top:0">Procesar comprobantes virtuales</h3>
+    <h3 style="margin-top:0">Importación automática de Marangatú</h3>
     <div id="cvIntro">
       <p class="hint">
         Corre ahora el mismo proceso del cron mensual, solo para esta empresa y <?= esc($periodo) ?>:
@@ -284,13 +315,20 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
       </label>
       <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
         <button type="button" class="btn btn-ghost" data-cerrar-dialog="dialogComprobantesVirtuales">Cancelar</button>
-        <button type="button" class="btn btn-primary" id="btnIniciarComprobantesVirtuales">Procesar</button>
+        <button type="button" class="btn btn-primary" id="btnIniciarComprobantesVirtuales">Importar</button>
       </div>
     </div>
 
     <div id="cvProgresoWrap" style="display:none">
-      <p class="hint" id="cvEstado">Iniciando…</p>
-      <pre id="cvLog" style="background:var(--paper-100);border-radius:8px;padding:12px;max-height:340px;overflow:auto;white-space:pre-wrap;font-size:12px;margin:10px 0"></pre>
+      <p class="hint" id="cvPaso" style="font-weight:600">Iniciando…</p>
+      <div style="background:var(--paper-100);border-radius:999px;height:10px;overflow:hidden;margin:10px 0">
+        <div id="cvBarra" style="background:var(--accent);height:100%;width:0%;transition:width .4s ease"></div>
+      </div>
+      <p class="hint" id="cvEstado" style="color:var(--ink-400)">Iniciando…</p>
+      <details id="cvDetalle" style="margin-top:10px">
+        <summary class="hint" style="cursor:pointer">Ver detalle</summary>
+        <pre id="cvLog" style="background:var(--paper-100);border-radius:8px;padding:12px;max-height:300px;overflow:auto;white-space:pre-wrap;font-size:12px;margin:8px 0 0"></pre>
+      </details>
       <div id="cvOkWrap" class="alert alert-success" style="display:none;margin-top:14px"></div>
       <div id="cvErrorWrap" class="alert alert-error" style="display:none;margin-top:14px"></div>
       <div id="cvCerrarWrap" style="display:none;margin-top:16px;text-align:right">
@@ -1099,14 +1137,19 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     });
   }
 
-  // ---------- Procesar comprobantes virtuales: corre el comando del cron
-  // para esta empresa/período en segundo plano y muestra su log en vivo.
-  const btnAbrirCv = document.getElementById('btnAbrirComprobantesVirtuales');
-  if (btnAbrirCv) {
-    const dialogCv   = document.getElementById('dialogComprobantesVirtuales');
+  // ---------- Importación automática de Marangatú: corre el comando del
+  // cron para esta empresa/período en segundo plano; la ventana muestra
+  // una barra de progreso por paso (se deduce de las líneas del log) y el
+  // log completo en "Ver detalle". Se abre desde el botón de la cabecera o
+  // desde el aviso del período (que también retoma un job en curso).
+  const dialogCv = document.getElementById('dialogComprobantesVirtuales');
+  if (dialogCv && document.querySelector('[data-abrir-importacion]')) {
     const introCv    = document.getElementById('cvIntro');
     const progresoCv = document.getElementById('cvProgresoWrap');
+    const pasoCv     = document.getElementById('cvPaso');
+    const barraCv    = document.getElementById('cvBarra');
     const estadoCv   = document.getElementById('cvEstado');
+    const detalleCv  = document.getElementById('cvDetalle');
     const logCv      = document.getElementById('cvLog');
     const okCv       = document.getElementById('cvOkWrap');
     const errorCv    = document.getElementById('cvErrorWrap');
@@ -1118,24 +1161,56 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     // evento 'close' que llega tarde no corta el job siguiente).
     let cvJobActual = null;
 
-    btnAbrirCv.addEventListener('click', () => {
-      cvJobActual = null;
-      document.getElementById('cvImputar').checked = true;
-      introCv.style.display = '';
-      progresoCv.style.display = 'none';
+    function mostrarProgreso() {
+      introCv.style.display = 'none';
+      progresoCv.style.display = '';
       okCv.style.display = 'none';
       errorCv.style.display = 'none';
       cerrarCv.style.display = 'none';
+      barraCv.style.width = '0%';
+      pasoCv.textContent = 'Iniciando sesión en Marangatú…';
+      estadoCv.textContent = '';
+      detalleCv.open = false;
       logCv.textContent = '';
-      dialogCv.showModal();
+    }
+
+    document.querySelectorAll('[data-abrir-importacion]').forEach((boton) => {
+      boton.addEventListener('click', () => {
+        cvJobActual = null;
+        dialogCv.showModal();
+        if (boton.dataset.job) {
+          // Retoma un job que ya estaba corriendo.
+          mostrarProgreso();
+          inicioCvMs = null;
+          cvJobActual = boton.dataset.job;
+          pollearCv(boton.dataset.job);
+          return;
+        }
+        document.getElementById('cvImputar').checked = true;
+        introCv.style.display = '';
+        progresoCv.style.display = 'none';
+      });
     });
     document.getElementById('btnCerrarComprobantesVirtuales').addEventListener('click', () => location.reload());
 
+    // Pasos en el orden en que el comando los escribe en el log.
+    function pasosDelLog(log) {
+      const sinImputar = log.includes('SIN imputar');
+      const pasos = sinImputar
+        ? ['Descargando compras de Marangatú…', 'Descargando ventas de Marangatú…']
+        : ['Descargando compras de Marangatú…', 'Imputando compras en Marangatú…', 'Descargando ventas de Marangatú…', 'Imputando ventas en Marangatú…'];
+      const hechos = (log.match(/ · (COMPRAS|VENTAS): /g) || []).length;
+      return { pasos, hechos: Math.min(hechos, pasos.length) };
+    }
+
     function terminarCv(ok, mensaje) {
-      estadoCv.textContent = ok ? 'Terminó' : 'Terminó con errores';
+      barraCv.style.width = '100%';
+      pasoCv.textContent = ok ? 'Importación terminada' : 'Terminó con errores';
+      estadoCv.textContent = '';
       const caja = ok ? okCv : errorCv;
       caja.style.display = '';
       caja.textContent = (ok ? '✅ ' : '❌ ') + mensaje;
+      if (!ok) detalleCv.open = true;
       cerrarCv.style.display = '';
     }
 
@@ -1150,24 +1225,33 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
         return;
       }
       if (!estado.ok) { terminarCv(false, estado.error || 'No se pudo leer el estado.'); return; }
+
+      const log = estado.log || '';
       const abajo = logCv.scrollTop + logCv.clientHeight >= logCv.scrollHeight - 10;
-      logCv.textContent = estado.log || '(todavía sin salida)';
+      logCv.textContent = log || '(todavía sin salida)';
       if (abajo) logCv.scrollTop = logCv.scrollHeight;
+
       if (estado.terminado) {
+        const lineasError = log.split('\n').filter((l) => l.includes('ERROR') || l.includes('EXCEPCIÓN'));
         terminarCv(estado.exit_code === 0, estado.exit_code === 0
           ? 'Todos los pasos terminaron bien.'
-          : 'Algún paso falló: revisá las líneas con ERROR en el log de arriba.');
+          : (lineasError.length ? lineasError.join(' / ') : 'Algún paso falló: revisá el detalle.'));
         return;
       }
-      const seg = Math.round((Date.now() - inicioCvMs) / 1000);
-      estadoCv.textContent = `Procesando… ${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')} transcurridos. Podés cerrar esta ventana: el proceso sigue en el servidor.`;
+
+      const { pasos, hechos } = pasosDelLog(log);
+      // Cada paso cuenta entero al terminar; medio paso mientras corre,
+      // para que la barra no quede quieta durante los minutos de login.
+      barraCv.style.width = Math.round(((hechos + 0.5) / pasos.length) * 100) + '%';
+      pasoCv.textContent = `Paso ${Math.min(hechos + 1, pasos.length)} de ${pasos.length}: ${pasos[Math.min(hechos, pasos.length - 1)]}`;
+      const transcurrido = inicioCvMs ? Math.round((Date.now() - inicioCvMs) / 1000) : null;
+      estadoCv.textContent = (transcurrido !== null ? `${Math.floor(transcurrido / 60)}:${String(transcurrido % 60).padStart(2, '0')} transcurridos. ` : '')
+        + 'Cada paso tarda uno o dos minutos. Podés cerrar esta ventana: la importación sigue en el servidor.';
       setTimeout(() => pollearCv(jobId), 4000);
     }
 
     document.getElementById('btnIniciarComprobantesVirtuales').addEventListener('click', async () => {
-      introCv.style.display = 'none';
-      progresoCv.style.display = '';
-      estadoCv.textContent = 'Iniciando…';
+      mostrarProgreso();
       inicioCvMs = Date.now();
       try {
         const r = await fetch(`${urlCv}/iniciar`, {
@@ -1185,7 +1269,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
         cvJobActual = res.job_id;
         pollearCv(res.job_id);
       } catch (err) {
-        terminarCv(false, 'Error de red iniciando el proceso.');
+        terminarCv(false, 'Error de red iniciando la importación.');
       }
     });
   }

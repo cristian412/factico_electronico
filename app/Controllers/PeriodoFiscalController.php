@@ -82,6 +82,8 @@ class PeriodoFiscalController extends BaseController
             // deshabilitar el botón.
             'registroSetHabilitado' => empty($pendientes),
             'periodoTerminado'      => $this->periodoTerminado($periodo),
+            'estadoImportacion'     => (new \App\Libraries\Integraciones\EstadoImportacionMarangatu())->delPeriodo((int) $empresaId, $periodo),
+            'jobComprobantesEnCurso' => $this->jobComprobantesEnCurso((int) $empresaId),
         ]);
     }
 
@@ -516,15 +518,12 @@ class PeriodoFiscalController extends BaseController
 
         // Un solo proceso a la vez por empresa: dos sesiones de Marangatú
         // con el mismo RUC se pisan.
-        foreach (glob($carpeta . '/' . (int) $empresa['id'] . '_*.log') ?: [] as $log) {
-            $enCurso = filemtime($log) > time() - 900 && ! str_contains((string) file_get_contents($log), '__EXIT__:');
-            if ($enCurso) {
-                return $this->response->setJSON([
-                    'ok'         => false,
-                    'error'      => 'Ya hay un proceso de comprobantes virtuales corriendo para esta empresa. Esperá a que termine.',
-                    'csrf_token' => csrf_hash(),
-                ]);
-            }
+        if ($this->jobComprobantesEnCurso((int) $empresa['id']) !== null) {
+            return $this->response->setJSON([
+                'ok'         => false,
+                'error'      => 'Ya hay una importación corriendo para esta empresa. Esperá a que termine.',
+                'csrf_token' => csrf_hash(),
+            ]);
         }
 
         $jobId = bin2hex(random_bytes(8));
@@ -570,6 +569,21 @@ class PeriodoFiscalController extends BaseController
             'exit_code'  => $salida,
             'log'        => trim($texto),
         ]);
+    }
+
+    /** job_id de una importación lanzada con el botón que sigue corriendo para la empresa, o null. */
+    private function jobComprobantesEnCurso(int $empresaId): ?string
+    {
+        foreach (glob($this->carpetaJobsComprobantes() . '/' . $empresaId . '_*.log') ?: [] as $log) {
+            // 20 min sin escribir en el log = proceso muerto (cada paso
+            // escribe una línea y ninguno tarda tanto).
+            if (filemtime($log) > time() - 1200 && ! str_contains((string) file_get_contents($log), '__EXIT__:')
+                && preg_match('/_([a-f0-9]{16})\.log$/', $log, $m)) {
+                return $m[1];
+            }
+        }
+
+        return null;
     }
 
     private function carpetaJobsComprobantes(): string
