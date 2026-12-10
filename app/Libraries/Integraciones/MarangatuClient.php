@@ -508,17 +508,33 @@ class MarangatuClient
      */
     private function guardarDeclaracionNormalizada(array $empresa, string $periodo, string $pdfBase64, $numeroOrden): ?int
     {
+        return $this->guardarPdfComoDocumento(
+            $empresa,
+            $periodo,
+            $pdfBase64,
+            'Declaración Jurada',
+            'Declaración normalizada descargada de Marangatú al presentar' . ($numeroOrden ? " (N° de orden {$numeroOrden})" : '') . '.',
+        );
+    }
+
+    /**
+     * Guarda un PDF bajado de Marangatú como Documento del período (mismo
+     * resultado que "Subir documento"). Nunca lanza: devuelve null si algo
+     * falla, porque lo presentado en Marangatú ya quedó presentado.
+     */
+    private function guardarPdfComoDocumento(array $empresa, string $periodo, string $pdfBase64, string $tipoNombre, string $observacion): ?int
+    {
         try {
             $pdf = base64_decode($pdfBase64, true);
             if ($pdf === false || strncmp($pdf, '%PDF', 4) !== 0) {
-                log_message('error', 'MarangatuClient::guardarDeclaracionNormalizada: el PDF recibido no es válido.');
+                log_message('error', 'MarangatuClient::guardarPdfComoDocumento: el PDF recibido no es válido.');
 
                 return null;
             }
 
-            $tipo = model(TipoDocumento::class)->where('nombre', 'Declaración Jurada')->first();
+            $tipo = model(TipoDocumento::class)->where('nombre', $tipoNombre)->first();
             if (! $tipo) {
-                log_message('error', 'MarangatuClient::guardarDeclaracionNormalizada: no existe el tipo de documento "Declaración Jurada".');
+                log_message('error', 'MarangatuClient::guardarPdfComoDocumento: no existe el tipo de documento "' . $tipoNombre . '".');
 
                 return null;
             }
@@ -528,7 +544,7 @@ class MarangatuClient
                 'empresa_id'        => (int) $empresa['id'],
                 'tipo_documento_id' => (int) $tipo['id'],
                 'periodo'           => $periodo,
-                'observacion'       => 'Declaración normalizada descargada de Marangatú al presentar' . ($numeroOrden ? " (N° de orden {$numeroOrden})" : '') . '.',
+                'observacion'       => $observacion,
                 'usuario_id'        => session()->get('usuario_id'),
             ], true);
             if (! $id) {
@@ -545,10 +561,168 @@ class MarangatuClient
 
             return (int) $id;
         } catch (Throwable $e) {
-            log_message('error', 'MarangatuClient::guardarDeclaracionNormalizada: ' . $e->getMessage());
+            log_message('error', 'MarangatuClient::guardarPdfComoDocumento: ' . $e->getMessage());
 
             return null;
         }
+    }
+
+    /**
+     * Arranca el talón Form. 241 del registro mensual de comprobantes
+     * (RG 90) en el microservicio. Si en Marangatú está pendiente, lo
+     * PRESENTA de verdad; si ya estaba presentado, solo baja el comprobante.
+     * El microservicio se niega a presentar un período que no terminó.
+     *
+     * @return array{ok: bool, job_id?: string, pasos_totales?: int, error?: string}
+     */
+    public function iniciarPresentacionTalon(array $empresa, int $anio, int $mes): array
+    {
+        if (empty($empresa['marangatu_pass'])) {
+            return ['ok' => false, 'error' => 'Esta empresa no tiene configurada la clave de Marangatú (Editar empresa → Portales fiscales).'];
+        }
+
+        try {
+            $response = $this->http->request('POST', $this->baseUrl . '/presentar-talon.php', [
+                'headers' => [
+                    'Content-Type'   => 'application/json',
+                    'X-Internal-Key' => $this->internalKey,
+                ],
+                'json'    => [
+                    'usuario' => $empresa['ruc'],
+                    'clave'   => $empresa['marangatu_pass'],
+                    'anio'    => $anio,
+                    'mes'     => $mes,
+                ],
+                'timeout' => 90,
+            ]);
+
+            $decodificado = json_decode((string) $response->getBody(), true);
+            if (is_array($decodificado) && ! empty($decodificado['ok'])) {
+                return ['ok' => true, 'job_id' => $decodificado['job_id'], 'pasos_totales' => $decodificado['pasos_totales']];
+            }
+
+            return ['ok' => false, 'error' => is_array($decodificado) ? ($decodificado['error'] ?? 'Respuesta inesperada de la API') : 'Respuesta no-JSON de la API'];
+        } catch (Throwable $e) {
+            log_message('error', 'MarangatuClient::iniciarPresentacionTalon: ' . $e->getMessage());
+
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Progreso/resultado de un job iniciado con iniciarPresentacionTalon().
+     * La primera vez que lo ve terminado guarda el comprobante FORM.241-1
+     * como Documento "Constancia Declaración RG 90" del período (si todavía
+     * no hay una constancia cargada para ese período) y lo deja registrado
+     * en `marangatu_consultas`.
+     *
+     * @return array{ok: bool, estado?: string, paso_actual?: string, pasos_completados?: int, pasos_totales?: int, resultado?: array, error?: string}
+     */
+    public function obtenerEstadoPresentacionTalon(array $empresa, string $jobId, string $periodo): array
+    {
+        try {
+            $response = $this->http->request('POST', $this->baseUrl . '/presentar-talon-estado.php', [
+                'headers' => [
+                    'Content-Type'   => 'application/json',
+                    'X-Internal-Key' => $this->internalKey,
+                ],
+                'json'    => [
+                    'usuario' => $empresa['ruc'],
+                    'clave'   => $empresa['marangatu_pass'],
+                    'job_id'  => $jobId,
+                ],
+                'timeout' => 20,
+            ]);
+
+            $decodificado = json_decode((string) $response->getBody(), true);
+            if (! is_array($decodificado) || empty($decodificado['ok'])) {
+                return ['ok' => false, 'error' => is_array($decodificado) ? ($decodificado['error'] ?? 'Respuesta inesperada de la API') : 'Respuesta no-JSON de la API'];
+            }
+
+            if (in_array($decodificado['estado'] ?? null, ['completo', 'error'], true)) {
+                $guardado = $this->registrarPresentacionTalonUnaVez($empresa, $jobId, $periodo, $decodificado);
+                if ($guardado !== null) {
+                    $decodificado['resultado'] += $guardado;
+                }
+            }
+
+            if (isset($decodificado['resultado']) && is_array($decodificado['resultado'])) {
+                unset($decodificado['resultado']['comprobante_pdf_base64']);
+            }
+
+            unset($decodificado['ok']);
+
+            return ['ok' => true] + $decodificado;
+        } catch (Throwable $e) {
+            log_message('error', 'MarangatuClient::obtenerEstadoPresentacionTalon: ' . $e->getMessage());
+
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * @return array{documento_id: ?int, constancia_existente: bool}|null null si el job ya estaba registrado o no terminó bien
+     */
+    private function registrarPresentacionTalonUnaVez(array $empresa, string $jobId, string $periodo, array $estado): ?array
+    {
+        $modelo = model(MarangatuConsulta::class);
+
+        $yaRegistrado = $modelo
+            ->where('empresa_id', (int) $empresa['id'])
+            ->where('tipo', 'presentar_talon')
+            ->like('parametros', $jobId)
+            ->first();
+
+        if ($yaRegistrado) {
+            return null;
+        }
+
+        $exitoso   = ($estado['estado'] ?? null) === 'completo';
+        $resultado = $exitoso ? ($estado['resultado'] ?? null) : null;
+        $pdfBase64 = is_array($resultado) ? ($resultado['comprobante_pdf_base64'] ?? null) : null;
+        if (is_array($resultado)) {
+            unset($resultado['comprobante_pdf_base64']);
+        }
+
+        $guardado = null;
+        if ($exitoso && is_array($resultado)) {
+            $guardado = ['documento_id' => null, 'constancia_existente' => false];
+
+            $tipo        = model(TipoDocumento::class)->where('nombre', 'Constancia Declaración RG 90')->first();
+            $existente   = $tipo ? model(Documento::class)
+                ->where('empresa_id', (int) $empresa['id'])
+                ->where('periodo', $periodo)
+                ->where('tipo_documento_id', (int) $tipo['id'])
+                ->first() : null;
+
+            if ($existente) {
+                $guardado['constancia_existente'] = true;
+            } elseif ($pdfBase64) {
+                $numero = $resultado['numero_declaracion'] ?? null;
+                $fecha  = ! empty($resultado['fecha_presentacion']) ? date('d/m/Y', strtotime($resultado['fecha_presentacion'])) : null;
+                [$anio, $mes] = explode('-', $periodo);
+
+                $guardado['documento_id'] = $this->guardarPdfComoDocumento(
+                    $empresa,
+                    $periodo,
+                    $pdfBase64,
+                    'Constancia Declaración RG 90',
+                    'Talón Form. 241' . ($numero ? " N° {$numero}" : '') . " del registro de comprobantes {$mes}/{$anio}"
+                        . ($fecha ? ", presentado en Marangatú el {$fecha}" : '') . '.',
+                );
+            }
+        }
+
+        $modelo->insert([
+            'empresa_id'  => (int) $empresa['id'],
+            'tipo'        => 'presentar_talon',
+            'parametros'  => json_encode(['job_id' => $jobId, 'periodo' => $periodo], JSON_UNESCAPED_UNICODE),
+            'exitoso'     => $exitoso ? 1 : 0,
+            'respuesta'   => json_encode($exitoso ? $resultado : ($estado['error'] ?? null), JSON_UNESCAPED_UNICODE),
+            'duracion_ms' => null,
+        ]);
+
+        return $guardado;
     }
 
     /**

@@ -146,6 +146,8 @@ $routes->group('empresas/(:num)/periodo/(:segment)', ['filter' => 'auth'], stati
     $routes->get('registro-set', 'PeriodoFiscalController::descargarRegistroSet/$1/$2');
     $routes->post('presentar-dj-iva/iniciar', 'PeriodoFiscalController::presentarDjIvaIniciar/$1/$2');
     $routes->get('presentar-dj-iva/estado/(:segment)', 'PeriodoFiscalController::presentarDjIvaEstado/$1/$2/$3');
+    $routes->post('presentar-talon/iniciar', 'PeriodoFiscalController::presentarTalonIniciar/$1/$2');
+    $routes->get('presentar-talon/estado/(:segment)', 'PeriodoFiscalController::presentarTalonEstado/$1/$2/$3');
 });
 
 $routes->group('cobros', ['filter' => 'auth'], static function ($routes) {

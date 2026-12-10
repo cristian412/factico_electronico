@@ -165,7 +165,12 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
       </tbody>
     </table>
   </div>
-  <div style="padding:0 22px 16px;display:flex;justify-content:flex-end">
+  <div style="padding:0 22px 16px;display:flex;justify-content:flex-end;gap:8px">
+    <?php if ($periodoTerminado): ?>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnAbrirPresentarTalon" title="Talón Form. 241 del registro mensual de comprobantes (RG 90)">Presentar talón RG 90</button>
+    <?php else: ?>
+      <button type="button" class="btn btn-ghost btn-sm" disabled title="El talón se presenta recién cuando termina el mes">Presentar talón RG 90</button>
+    <?php endif; ?>
     <button type="button" class="btn btn-primary btn-sm" id="btnAbrirPresentarDjIva">Presentar DJ IVA</button>
   </div>
 </div>
@@ -258,6 +263,38 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     </div>
   <?php endif; ?>
 </div>
+
+<!-- ============ modal: Presentar talón RG 90 (progreso en vivo) ============ -->
+<dialog id="dialogPresentarTalon" style="border:none;border-radius:10px;padding:0;max-width:460px;width:90%">
+  <div style="padding:20px">
+    <h3 style="margin-top:0">Presentar talón RG 90</h3>
+    <div id="presentarTalonIntro">
+      <p class="hint">
+        Presenta en Marangatú el talón (Formulario 241) del registro mensual de comprobantes de <?= esc($periodo) ?>
+        y guarda el comprobante en Documentos como "Constancia Declaración RG 90".
+        Una vez presentado no se puede deshacer desde acá. Si el talón ya estaba presentado, no se presenta de nuevo:
+        solo se baja el comprobante. Puede tardar más de un minuto.
+      </p>
+      <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" class="btn btn-ghost" data-cerrar-dialog="dialogPresentarTalon">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="btnIniciarPresentarTalon">Presentar</button>
+      </div>
+    </div>
+
+    <div id="presentarTalonProgresoWrap" style="display:none">
+      <p class="hint" id="presentarTalonPaso">Iniciando…</p>
+      <div style="background:var(--paper-100);border-radius:999px;height:10px;overflow:hidden;margin:14px 0">
+        <div id="presentarTalonBarra" style="background:var(--accent);height:100%;width:0%;transition:width .4s ease"></div>
+      </div>
+      <p class="hint" id="presentarTalonEta" style="color:var(--ink-400)">Esto puede tardar más de un minuto. No cierres esta ventana.</p>
+      <div id="presentarTalonOkWrap" class="alert alert-success" style="display:none;margin-top:14px"></div>
+      <div id="presentarTalonErrorWrap" class="alert alert-error" style="display:none;margin-top:14px"></div>
+      <div id="presentarTalonCerrarWrap" style="display:none;margin-top:16px;text-align:right">
+        <button type="button" class="btn btn-primary" data-cerrar-dialog="dialogPresentarTalon">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</dialog>
 
 <!-- ============ modal: Presentar DJ IVA (progreso en vivo) ============ -->
 <dialog id="dialogPresentarDjIva" style="border:none;border-radius:10px;padding:0;max-width:460px;width:90%">
@@ -905,6 +942,123 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
         pollearDjIva(res.job_id);
       } catch (err) {
         terminarDjIvaConError('Error de red iniciando la presentación.');
+      }
+    });
+  }
+
+  // ---------- Presentar talón RG 90 (Form. 241): mismo patrón de job +
+  // polling que "Presentar DJ IVA".
+  const btnAbrirTalon = document.getElementById('btnAbrirPresentarTalon');
+  if (btnAbrirTalon) {
+    const dialogTalon    = document.getElementById('dialogPresentarTalon');
+    const introTalon     = document.getElementById('presentarTalonIntro');
+    const progresoTalonW = document.getElementById('presentarTalonProgresoWrap');
+    const btnIniciarTal  = document.getElementById('btnIniciarPresentarTalon');
+    const pasoTalon      = document.getElementById('presentarTalonPaso');
+    const barraTalon     = document.getElementById('presentarTalonBarra');
+    const etaTalon       = document.getElementById('presentarTalonEta');
+    const okTalon        = document.getElementById('presentarTalonOkWrap');
+    const errorTalon     = document.getElementById('presentarTalonErrorWrap');
+    const cerrarTalon    = document.getElementById('presentarTalonCerrarWrap');
+    let csrfTalon = csrfInputGlobal ? csrfInputGlobal.value : '';
+    let inicioTalonMs = null;
+    let talonCancelado = false;
+
+    btnAbrirTalon.addEventListener('click', () => {
+      talonCancelado = false;
+      introTalon.style.display = '';
+      progresoTalonW.style.display = 'none';
+      okTalon.style.display = 'none';
+      errorTalon.style.display = 'none';
+      cerrarTalon.style.display = 'none';
+      dialogTalon.showModal();
+    });
+
+    dialogTalon.addEventListener('close', () => { talonCancelado = true; });
+
+    function terminarTalonConError(mensaje) {
+      barraTalon.style.width = '100%';
+      pasoTalon.textContent = 'Terminó con error';
+      etaTalon.textContent = '';
+      errorTalon.style.display = '';
+      errorTalon.textContent = '❌ ' + mensaje;
+      cerrarTalon.style.display = '';
+    }
+
+    function terminarTalonOk(r) {
+      r = r || {};
+      barraTalon.style.width = '100%';
+      etaTalon.textContent = '';
+      okTalon.style.display = '';
+      const numero = r.numero_declaracion || '—';
+      let texto = r.ya_presentado
+        ? `ℹ️ El talón ya estaba presentado en Marangatú (N° ${numero}) — no se presentó de nuevo.`
+        : `✅ Talón presentado correctamente. N° ${numero}.`;
+      if (r.documento_id) {
+        texto += ' El comprobante quedó guardado en Documentos (recargá la página para verlo).';
+      } else if (r.constancia_existente) {
+        texto += ' Ya había una constancia RG 90 cargada para este período, así que no se guardó otra.';
+      } else {
+        texto += ' ⚠️ No se pudo guardar el comprobante: bajalo de Marangatú y subilo a mano.';
+      }
+      pasoTalon.textContent = r.ya_presentado ? 'Ya estaba presentado' : 'Talón presentado';
+      okTalon.textContent = texto;
+      cerrarTalon.style.display = '';
+    }
+
+    async function pollearTalon(jobId) {
+      if (talonCancelado) return;
+
+      let estado;
+      try {
+        const r = await fetch(`<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/presentar-talon/estado') ?>/${jobId}`, {
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        });
+        estado = await r.json();
+      } catch (err) {
+        if (!talonCancelado) setTimeout(() => pollearTalon(jobId), 3000);
+        return;
+      }
+
+      if (!estado.ok) { terminarTalonConError(estado.error || 'No se pudo consultar el estado.'); return; }
+      if (estado.estado === 'completo') { terminarTalonOk(estado.resultado); return; }
+      if (estado.estado === 'error') { terminarTalonConError(estado.error || 'La presentación terminó con error.'); return; }
+
+      const totales = estado.pasos_totales || 3;
+      const completados = estado.pasos_completados || 0;
+      barraTalon.style.width = Math.round((completados / totales) * 100) + '%';
+      pasoTalon.textContent = estado.paso_actual || 'Procesando…';
+      if (completados > 0 && inicioTalonMs) {
+        const transcurridoS = (Date.now() - inicioTalonMs) / 1000;
+        const restanteS = (transcurridoS / completados) * (totales - completados);
+        etaTalon.textContent = (restanteS < 60 ? `~${Math.max(1, Math.round(restanteS))}s restantes` : `~${Math.round(restanteS / 60)} min restantes`) + ' (aproximado)';
+      }
+      if (!talonCancelado) setTimeout(() => pollearTalon(jobId), 3000);
+    }
+
+    btnIniciarTal.addEventListener('click', async () => {
+      introTalon.style.display = 'none';
+      progresoTalonW.style.display = '';
+      barraTalon.style.width = '0%';
+      pasoTalon.textContent = 'Iniciando sesión en Marangatú…';
+      etaTalon.textContent = 'Esto puede tardar más de un minuto. No cierres esta ventana.';
+      inicioTalonMs = Date.now();
+
+      try {
+        const r = await fetch(`<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/presentar-talon/iniciar') ?>`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            '<?= esc(csrf_header()) ?>': csrfTalon,
+          },
+        });
+        const res = await r.json();
+        if (res.csrf_token) csrfTalon = res.csrf_token;
+        if (!res.ok) { terminarTalonConError(res.error || 'No se pudo iniciar la presentación.'); return; }
+        pollearTalon(res.job_id);
+      } catch (err) {
+        terminarTalonConError('Error de red iniciando la presentación.');
       }
     });
   }

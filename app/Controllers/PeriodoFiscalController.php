@@ -81,6 +81,7 @@ class PeriodoFiscalController extends BaseController
             // de generar el archivo, esto acá es solo para mostrar/
             // deshabilitar el botón.
             'registroSetHabilitado' => empty($pendientes),
+            'periodoTerminado'      => $this->periodoTerminado($periodo),
         ]);
     }
 
@@ -453,6 +454,48 @@ class PeriodoFiscalController extends BaseController
         $resultado = (new \App\Libraries\Integraciones\MarangatuClient())->obtenerEstadoPresentacionDjIva($empresa, $jobId, $periodo);
 
         return $this->response->setJSON($resultado);
+    }
+
+    /**
+     * Arranca el talón Form. 241 del registro mensual de comprobantes
+     * (RG 90) del período. No deja presentar un mes que todavía no terminó
+     * (Marangatú ya lo ofrece como "pendiente" durante el mes en curso).
+     */
+    public function presentarTalonIniciar($empresaId, $periodo)
+    {
+        $empresa = $this->empresaOFalla($empresaId);
+
+        if (! $this->periodoTerminado($periodo)) {
+            return $this->response->setJSON([
+                'ok'         => false,
+                'error'      => "El período {$periodo} todavía no terminó: el talón se presenta recién cuando cierra el mes.",
+                'csrf_token' => csrf_hash(),
+            ]);
+        }
+
+        [$anio, $mes] = array_map('intval', explode('-', $periodo));
+
+        $resultado = (new \App\Libraries\Integraciones\MarangatuClient())->iniciarPresentacionTalon($empresa, $anio, $mes);
+
+        return $this->response->setJSON($resultado + ['csrf_token' => csrf_hash()]);
+    }
+
+    /** Progreso/resultado de un job iniciado con presentarTalonIniciar(). */
+    public function presentarTalonEstado($empresaId, $periodo, $jobId)
+    {
+        $empresa = $this->empresaOFalla($empresaId);
+
+        $resultado = (new \App\Libraries\Integraciones\MarangatuClient())->obtenerEstadoPresentacionTalon($empresa, $jobId, $periodo);
+
+        return $this->response->setJSON($resultado);
+    }
+
+    /** true si el período (AAAA-MM) ya cerró, en hora de Paraguay. */
+    private function periodoTerminado(string $periodo): bool
+    {
+        $actual = (new \DateTimeImmutable('now', new \DateTimeZone('America/Asuncion')))->format('Y-m');
+
+        return preg_match('/^\d{4}-\d{2}$/', $periodo) === 1 && $periodo < $actual;
     }
 
     private function resumenGeneral(array $todos, array $pendientes, array $aprobados, array $rechazados): array
