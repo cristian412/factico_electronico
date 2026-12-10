@@ -148,6 +148,8 @@ $routes->group('empresas/(:num)/periodo/(:segment)', ['filter' => 'auth'], stati
     $routes->get('presentar-dj-iva/estado/(:segment)', 'PeriodoFiscalController::presentarDjIvaEstado/$1/$2/$3');
     $routes->post('presentar-talon/iniciar', 'PeriodoFiscalController::presentarTalonIniciar/$1/$2');
     $routes->get('presentar-talon/estado/(:segment)', 'PeriodoFiscalController::presentarTalonEstado/$1/$2/$3');
+    $routes->post('procesar-comprobantes-virtuales/iniciar', 'PeriodoFiscalController::procesarComprobantesIniciar/$1/$2');
+    $routes->get('procesar-comprobantes-virtuales/estado/(:segment)', 'PeriodoFiscalController::procesarComprobantesEstado/$1/$2/$3');
 });
 
 $routes->group('cobros', ['filter' => 'auth'], static function ($routes) {

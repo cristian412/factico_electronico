@@ -490,6 +490,109 @@ class PeriodoFiscalController extends BaseController
         return $this->response->setJSON($resultado);
     }
 
+    /**
+     * Botón "Procesar comprobantes virtuales": corre en segundo plano el
+     * mismo comando del cron mensual (marangatu:procesar-comprobantes-virtuales)
+     * solo para esta empresa y este período, y deja su salida en un log
+     * propio que la vista va leyendo (procesarComprobantesEstado).
+     * Tarda varios minutos (login + descarga + imputación por Compras y
+     * Ventas), por eso no corre dentro del request.
+     */
+    public function procesarComprobantesIniciar($empresaId, $periodo)
+    {
+        $empresa = $this->empresaOFalla($empresaId);
+
+        if (! $this->periodoTerminado($periodo)) {
+            return $this->response->setJSON([
+                'ok'         => false,
+                'error'      => "El período {$periodo} todavía no terminó.",
+                'csrf_token' => csrf_hash(),
+            ]);
+        }
+
+        $datos   = $this->request->getJSON(true) ?? [];
+        $imputar = ! empty($datos['imputar']);
+        $carpeta = $this->carpetaJobsComprobantes();
+
+        // Un solo proceso a la vez por empresa: dos sesiones de Marangatú
+        // con el mismo RUC se pisan.
+        foreach (glob($carpeta . '/' . (int) $empresa['id'] . '_*.log') ?: [] as $log) {
+            $enCurso = filemtime($log) > time() - 900 && ! str_contains((string) file_get_contents($log), '__EXIT__:');
+            if ($enCurso) {
+                return $this->response->setJSON([
+                    'ok'         => false,
+                    'error'      => 'Ya hay un proceso de comprobantes virtuales corriendo para esta empresa. Esperá a que termine.',
+                    'csrf_token' => csrf_hash(),
+                ]);
+            }
+        }
+
+        $jobId = bin2hex(random_bytes(8));
+        $log   = $carpeta . '/' . (int) $empresa['id'] . '_' . $jobId . '.log';
+
+        $comando = escapeshellarg($this->phpCli()) . ' ' . escapeshellarg(ROOTPATH . 'spark')
+            . ' marangatu:procesar-comprobantes-virtuales'
+            . ' --empresa ' . (int) $empresa['id']
+            . ' --periodo ' . escapeshellarg($periodo)
+            . ($imputar ? '' : ' --sin-imputar')
+            . ' --sin-aviso';
+
+        file_put_contents($log, '');
+        exec('nohup sh -c ' . escapeshellarg($comando . ' >> ' . escapeshellarg($log) . ' 2>&1; echo "__EXIT__:$?" >> ' . escapeshellarg($log)) . ' > /dev/null 2>&1 &');
+
+        return $this->response->setJSON(['ok' => true, 'job_id' => $jobId, 'csrf_token' => csrf_hash()]);
+    }
+
+    /** Salida (hasta ahora) de un job iniciado con procesarComprobantesIniciar(). */
+    public function procesarComprobantesEstado($empresaId, $periodo, $jobId)
+    {
+        $empresa = $this->empresaOFalla($empresaId);
+
+        if (! preg_match('/^[a-f0-9]{16}$/', (string) $jobId)) {
+            return $this->response->setJSON(['ok' => false, 'error' => 'Job inválido.']);
+        }
+
+        $log = $this->carpetaJobsComprobantes() . '/' . (int) $empresa['id'] . '_' . $jobId . '.log';
+        if (! is_file($log)) {
+            return $this->response->setJSON(['ok' => false, 'error' => 'No se encontró el proceso.']);
+        }
+
+        $texto = preg_replace('/\e\[[0-9;]*m/', '', (string) file_get_contents($log));
+        $salida = null;
+        if (preg_match('/__EXIT__:(\d+)\s*$/', $texto, $m)) {
+            $salida = (int) $m[1];
+            $texto  = (string) preg_replace('/__EXIT__:\d+\s*$/', '', $texto);
+        }
+
+        return $this->response->setJSON([
+            'ok'         => true,
+            'terminado'  => $salida !== null,
+            'exit_code'  => $salida,
+            'log'        => trim($texto),
+        ]);
+    }
+
+    private function carpetaJobsComprobantes(): string
+    {
+        $carpeta = WRITEPATH . 'logs/comprobantes-virtuales-jobs';
+        if (! is_dir($carpeta)) {
+            mkdir($carpeta, 0755, true);
+        }
+
+        return $carpeta;
+    }
+
+    /** En el hosting PHP_BINARY del request web es lsphp, no el CLI. */
+    private function phpCli(): string
+    {
+        $configurado = (string) env('php.cliBinary', '');
+        if ($configurado !== '') {
+            return $configurado;
+        }
+
+        return is_executable('/usr/local/bin/php') ? '/usr/local/bin/php' : PHP_BINARY;
+    }
+
     /** true si el período (AAAA-MM) ya cerró, en hora de Paraguay. */
     private function periodoTerminado(string $periodo): bool
     {

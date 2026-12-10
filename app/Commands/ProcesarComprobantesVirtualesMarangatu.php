@@ -6,6 +6,7 @@ use App\Libraries\Comprobantes\ImportadorMarangatu;
 use App\Libraries\Integraciones\MarangatuClient;
 use App\Libraries\TenantContext;
 use App\Models\Empresa;
+use App\Models\Usuario;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 use Throwable;
@@ -50,25 +51,47 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
     protected $name        = 'marangatu:procesar-comprobantes-virtuales';
     protected $description = 'Bot mensual: descarga e importa comprobantes virtuales de Marangatú y los imputa, para las empresas con imputación automática activada. Pensado para cron (1 vez por mes, día 5).';
 
+    protected $usage   = 'marangatu:procesar-comprobantes-virtuales [--empresa ID] [--periodo AAAA-MM] [--sin-imputar] [--sin-aviso]';
+    protected $options = [
+        '--empresa'     => 'Procesa solo esta empresa (id), tenga o no activada la imputación automática.',
+        '--periodo'     => 'Período AAAA-MM a procesar (por defecto, el mes anterior).',
+        '--sin-imputar' => 'Solo descarga e importa el Excel; no imputa nada en Marangatú.',
+        '--sin-aviso'   => 'No manda el email de aviso de errores (lo usa el botón del período, que muestra el log en vivo).',
+    ];
+
     private const TIPOS_REGISTRO = ['COMPRAS', 'VENTAS'];
+
+    /** @var list<array{empresa: string, contador_id: int, detalle: string}> */
+    private array $fallos = [];
 
     public function run(array $params)
     {
+        $empresaId  = CLI::getOption('empresa');
+        $sinImputar = CLI::getOption('sin-imputar') !== null;
+        $sinAviso   = CLI::getOption('sin-aviso') !== null;
+
         // Sin TenantContext todavía: necesitamos ver TODAS las empresas de
         // TODOS los contadores — se setea por empresa más abajo, mismo
         // patrón que ActualizarTimbradosMarangatu.
-        $empresas = model(Empresa::class)
-            ->where('marangatu_imputacion_automatica', 1)
-            ->findAll();
+        $empresas = $empresaId
+            ? model(Empresa::class)->where('id', (int) $empresaId)->findAll()
+            : model(Empresa::class)->where('marangatu_imputacion_automatica', 1)->findAll();
 
         if (! $empresas) {
-            CLI::write('Ninguna empresa tiene activada la imputación automática de Marangatú.', 'yellow');
+            CLI::write($empresaId ? "No existe la empresa {$empresaId}." : 'Ninguna empresa tiene activada la imputación automática de Marangatú.', 'yellow');
 
             return;
         }
 
-        [$periodo, $fechaDesde, $fechaHasta, $anio, $mes] = $this->periodoAnterior();
-        CLI::write("Procesando período {$periodo} ({$fechaDesde} a {$fechaHasta}) para " . count($empresas) . ' empresa(s)...');
+        $periodoParam = CLI::getOption('periodo');
+        if ($periodoParam !== null && ! preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) $periodoParam)) {
+            CLI::error("Período inválido: {$periodoParam} (se espera AAAA-MM).");
+
+            return EXIT_ERROR;
+        }
+
+        [$periodo, $fechaDesde, $fechaHasta, $anio, $mes] = $periodoParam ? $this->datosPeriodo((string) $periodoParam) : $this->periodoAnterior();
+        CLI::write("Procesando período {$periodo} ({$fechaDesde} a {$fechaHasta}) para " . count($empresas) . ' empresa(s)' . ($sinImputar ? ', SIN imputar' : '') . '...');
 
         $cliente           = new MarangatuClient();
         $importador        = new ImportadorMarangatu();
@@ -78,11 +101,12 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
         foreach ($empresas as $empresa) {
             if (empty($empresa['marangatu_pass'])) {
                 CLI::write("{$empresa['razon_social']}: sin clave de Marangatú cargada, se omite.", 'yellow');
+                $this->fallos[] = ['empresa' => $empresa['razon_social'], 'contador_id' => (int) $empresa['contador_id'], 'detalle' => 'sin clave de Marangatú cargada, no se procesó'];
 
                 continue;
             }
 
-            if ($empresa['marangatu_obligacion_imputacion'] === 'no_imputar') {
+            if (! $sinImputar && $empresa['marangatu_obligacion_imputacion'] === 'no_imputar') {
                 CLI::write("{$empresa['razon_social']}: obligación en 'No Imputar', se omite la imputación — igual se intenta traer el Excel.", 'yellow');
             }
 
@@ -90,19 +114,69 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
 
             try {
                 foreach (self::TIPOS_REGISTRO as $tipoRegistro) {
-                    $this->procesarTipoRegistro($empresa, $tipoRegistro, $periodo, $fechaDesde, $fechaHasta, $anio, $mes, $cliente, $importador);
+                    $this->procesarTipoRegistro($empresa, $tipoRegistro, $periodo, $fechaDesde, $fechaHasta, $anio, $mes, $cliente, $importador, $sinImputar);
                 }
                 $procesadas++;
             } catch (Throwable $e) {
                 log_message('error', 'ProcesarComprobantesVirtualesMarangatu(' . $empresa['id'] . '): ' . $e->getMessage());
                 CLI::write("{$empresa['razon_social']}: EXCEPCIÓN — {$e->getMessage()}", 'red');
+                $this->fallos[] = ['empresa' => $empresa['razon_social'], 'contador_id' => (int) $empresa['contador_id'], 'detalle' => 'EXCEPCIÓN — ' . $e->getMessage()];
                 $errores++;
             } finally {
                 TenantContext::clear();
             }
         }
 
-        CLI::write("Listo: {$procesadas} empresa(s) procesada(s), {$errores} con excepción no controlada.", $errores > 0 ? 'yellow' : 'green');
+        $resumen = "Listo: {$procesadas} empresa(s) procesada(s), {$errores} con excepción no controlada, " . count($this->fallos) . ' paso(s) con error.';
+        CLI::write($resumen, $this->fallos ? 'yellow' : 'green');
+
+        if ($this->fallos && ! $sinAviso) {
+            $this->avisarFallos($periodo, $resumen);
+        }
+
+        return $this->fallos ? EXIT_ERROR : EXIT_SUCCESS;
+    }
+
+    /**
+     * Manda por email a los usuarios "owner" de cada estudio afectado la
+     * lista de pasos que fallaron — el cron corre desatendido y sin esto
+     * nadie se entera (pasó el 2026-12-05: falló todo y no avisó nada).
+     */
+    private function avisarFallos(string $periodo, string $resumen): void
+    {
+        $porContador = [];
+        foreach ($this->fallos as $fallo) {
+            $porContador[$fallo['contador_id']][] = "• {$fallo['empresa']}: {$fallo['detalle']}";
+        }
+
+        foreach ($porContador as $contadorId => $lineas) {
+            $owners = model(Usuario::class)
+                ->where('contador_id', $contadorId)
+                ->where('rol', 'owner')
+                ->where('activo', 1)
+                ->findAll();
+
+            $mensaje = "El bot mensual de comprobantes virtuales de Marangatú (período {$periodo}) terminó con errores:\n\n"
+                . implode("\n", $lineas)
+                . "\n\n{$resumen}\n\nSe puede volver a correr por empresa con el botón \"Procesar comprobantes virtuales\" del período fiscal."
+                . "\nLog completo en el servidor: writable/logs/marangatu-comprobantes-virtuales.log";
+
+            foreach ($owners as $owner) {
+                if (empty($owner['email'])) {
+                    continue;
+                }
+                $email = \Config\Services::email();
+                $email->setFrom(env('email.fromEmail', 'noreply@factico.com.py'), env('email.fromName', 'FACTICO'));
+                $email->setTo($owner['email']);
+                $email->setSubject("⚠️ FACTICO: el bot de comprobantes virtuales falló ({$periodo})");
+                $email->setMessage($mensaje);
+                $enviado = $email->send();
+                CLI::write("Aviso de errores por email a {$owner['email']}: " . ($enviado ? 'enviado' : 'NO se pudo enviar'), $enviado ? 'green' : 'red');
+                if (! $enviado) {
+                    log_message('error', 'ProcesarComprobantesVirtualesMarangatu: no se pudo enviar el aviso a ' . $owner['email'] . ': ' . $email->printDebugger(['headers']));
+                }
+            }
+        }
     }
 
     private function procesarTipoRegistro(
@@ -114,15 +188,22 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
         int $anio,
         int $mes,
         MarangatuClient $cliente,
-        ImportadorMarangatu $importador
+        ImportadorMarangatu $importador,
+        bool $sinImputar = false
     ): void {
         $prefijo = "{$empresa['razon_social']} · {$tipoRegistro}";
+        $fallo   = function (string $detalle) use ($empresa, $tipoRegistro): void {
+            $this->fallos[] = ['empresa' => $empresa['razon_social'], 'contador_id' => (int) $empresa['contador_id'], 'detalle' => "{$tipoRegistro}: {$detalle}"];
+        };
 
         // Paso 1: Excel -> ImportadorMarangatu (igual que la pantalla manual).
         $descarga = $cliente->descargarExcelComprobantesRegistrados($empresa, $tipoRegistro, $fechaDesde, $fechaHasta);
 
         if (! $descarga['ok']) {
             CLI::write("{$prefijo}: ERROR al descargar el Excel — {$descarga['error']}", 'red');
+            $fallo("no se pudo descargar el Excel — {$descarga['error']}");
+        } elseif (! empty($descarga['sin_comprobantes'])) {
+            CLI::write("{$prefijo}: Marangatú no tiene comprobantes registrados en el período, nada que importar.", 'green');
         } else {
             try {
                 $resumen = $importador->importar($descarga['ruta'], (int) $empresa['id'], $periodo);
@@ -130,6 +211,7 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
             } catch (Throwable $e) {
                 log_message('error', "ProcesarComprobantesVirtualesMarangatu importar({$empresa['id']},{$tipoRegistro}): " . $e->getMessage());
                 CLI::write("{$prefijo}: ERROR al importar el Excel descargado — {$e->getMessage()}", 'red');
+                $fallo("no se pudo importar el Excel — {$e->getMessage()}");
             }
         }
 
@@ -137,7 +219,7 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
         // "No Imputar" explícito es la única forma de saltear esto a
         // propósito — dejarlo vacío ya no salta el paso, lo deja en manos
         // de la autodetección del microservicio (null = "detectala sola").
-        if ($empresa['marangatu_obligacion_imputacion'] === 'no_imputar') {
+        if ($sinImputar || $empresa['marangatu_obligacion_imputacion'] === 'no_imputar') {
             return;
         }
 
@@ -146,6 +228,7 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
 
         if (! $imputacion['ok']) {
             CLI::write("{$prefijo}: ERROR al imputar — {$imputacion['error']}", 'red');
+            $fallo("no se pudo imputar — {$imputacion['error']}");
         } elseif (! empty($imputacion['sin_obligacion_detectada'])) {
             CLI::write("{$prefijo}: no se detectó ninguna obligación (IVA General/IRP-RSP/IRE) activa para este RUC, no se imputó nada.", 'yellow');
         } elseif (! empty($imputacion['sin_pendientes'])) {
@@ -159,15 +242,21 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
     /** @return array{0: string, 1: string, 2: string, 3: int, 4: int} [periodo AAAA-MM, fechaDesde DD/MM/YYYY, fechaHasta DD/MM/YYYY, año, mes] */
     private function periodoAnterior(): array
     {
-        $primerDiaMesAnterior = new \DateTimeImmutable('first day of last month');
-        $ultimoDiaMesAnterior = new \DateTimeImmutable('last day of last month');
+        return $this->datosPeriodo((new \DateTimeImmutable('first day of last month'))->format('Y-m'));
+    }
+
+    /** @return array{0: string, 1: string, 2: string, 3: int, 4: int} */
+    private function datosPeriodo(string $periodo): array
+    {
+        $primerDia = new \DateTimeImmutable($periodo . '-01');
+        $ultimoDia = $primerDia->modify('last day of this month');
 
         return [
-            $primerDiaMesAnterior->format('Y-m'),
-            $primerDiaMesAnterior->format('d/m/Y'),
-            $ultimoDiaMesAnterior->format('d/m/Y'),
-            (int) $primerDiaMesAnterior->format('Y'),
-            (int) $primerDiaMesAnterior->format('n'),
+            $primerDia->format('Y-m'),
+            $primerDia->format('d/m/Y'),
+            $ultimoDia->format('d/m/Y'),
+            (int) $primerDia->format('Y'),
+            (int) $primerDia->format('n'),
         ];
     }
 }

@@ -219,24 +219,17 @@ class MarangatuClient
         $ruta      = null;
 
         try {
-            $response = $this->http->request('POST', $this->baseUrl . '/comprobantes-registrados/excel', [
-                'headers' => [
-                    'Content-Type'   => 'application/json',
-                    'X-Internal-Key' => $this->internalKey,
-                ],
-                'json'    => [
-                    'usuario'       => $empresa['ruc'],
-                    'clave'         => $empresa['marangatu_pass'],
-                    'tipo_registro' => $tipoRegistro,
-                    'fecha_desde'   => $fechaDesde,
-                    'fecha_hasta'   => $fechaHasta,
-                ],
-                'timeout' => 90,
-            ]);
+            $decodificado = $this->ejecutarTrabajoComprobantes($empresa, [
+                'operacion'     => 'excel',
+                'tipo_registro' => $tipoRegistro,
+                'fecha_desde'   => $fechaDesde,
+                'fecha_hasta'   => $fechaHasta,
+            ], 300);
 
-            $decodificado = json_decode((string) $response->getBody(), true);
-
-            if (is_array($decodificado) && ! empty($decodificado['ok']) && ! empty($decodificado['contenido_base64'])) {
+            if (! empty($decodificado['ok']) && ! empty($decodificado['sin_comprobantes'])) {
+                // Período sin comprobantes en Marangatú: no hay Excel que bajar.
+                $exitoso = true;
+            } elseif (is_array($decodificado) && ! empty($decodificado['ok']) && ! empty($decodificado['contenido_base64'])) {
                 $carpeta = WRITEPATH . 'uploads/marangatu_excel/' . $empresa['contador_id'];
                 if (! is_dir($carpeta)) {
                     mkdir($carpeta, 0755, true);
@@ -248,7 +241,7 @@ class MarangatuClient
                 file_put_contents($ruta, base64_decode((string) $decodificado['contenido_base64']));
                 $exitoso = true;
             } else {
-                $error = is_array($decodificado) ? ($decodificado['error'] ?? 'Respuesta inesperada de la API') : 'Respuesta no-JSON de la API';
+                $error = $decodificado['error'] ?? 'Respuesta inesperada de la API';
             }
         } catch (Throwable $e) {
             $error = $e->getMessage();
@@ -256,17 +249,18 @@ class MarangatuClient
         }
 
         $duracionMs = (int) round((microtime(true) - $inicio) * 1000);
+        $this->asegurarConexionDb();
 
         model(MarangatuConsulta::class)->insert([
             'empresa_id'  => (int) $empresa['id'],
             'tipo'        => 'excel_comprobantes_registrados',
             'parametros'  => json_encode(['tipo_registro' => $tipoRegistro, 'fecha_desde' => $fechaDesde, 'fecha_hasta' => $fechaHasta], JSON_UNESCAPED_UNICODE),
             'exitoso'     => $exitoso ? 1 : 0,
-            'respuesta'   => $exitoso ? $ruta : $error,
+            'respuesta'   => $exitoso ? ($ruta ?? 'sin comprobantes en el período') : $error,
             'duracion_ms' => $duracionMs,
         ]);
 
-        return $exitoso ? ['ok' => true, 'ruta' => $ruta] : ['ok' => false, 'error' => $error ?? 'Error desconocido'];
+        return $exitoso ? ['ok' => true, 'ruta' => $ruta, 'sin_comprobantes' => $ruta === null] : ['ok' => false, 'error' => $error ?? 'Error desconocido'];
     }
 
     /**
@@ -299,29 +293,19 @@ class MarangatuClient
         $error     = null;
 
         try {
-            $response = $this->http->request('POST', $this->baseUrl . '/imputar-comprobantes', [
-                'headers' => [
-                    'Content-Type'   => 'application/json',
-                    'X-Internal-Key' => $this->internalKey,
-                ],
-                'json'    => [
-                    'usuario'       => $empresa['ruc'],
-                    'clave'         => $empresa['marangatu_pass'],
-                    'tipo_registro' => $tipoRegistro,
-                    'anio'          => $anio,
-                    'mes'           => $mes,
-                    'obligacion'    => $obligacion,
-                ],
-                'timeout' => 150,
-            ]);
-
-            $decodificado = json_decode((string) $response->getBody(), true);
+            $decodificado = $this->ejecutarTrabajoComprobantes($empresa, [
+                'operacion'     => 'imputar',
+                'tipo_registro' => $tipoRegistro,
+                'anio'          => $anio,
+                'mes'           => $mes,
+                'obligacion'    => $obligacion,
+            ], 900);
 
             if (is_array($decodificado) && ! empty($decodificado['ok'])) {
                 $exitoso   = true;
                 $resultado = $decodificado;
             } else {
-                $error = is_array($decodificado) ? ($decodificado['error'] ?? 'Respuesta inesperada de la API') : 'Respuesta no-JSON de la API';
+                $error = $decodificado['error'] ?? 'Respuesta inesperada de la API';
             }
         } catch (Throwable $e) {
             $error = $e->getMessage();
@@ -329,6 +313,7 @@ class MarangatuClient
         }
 
         $duracionMs = (int) round((microtime(true) - $inicio) * 1000);
+        $this->asegurarConexionDb();
 
         model(MarangatuConsulta::class)->insert([
             'empresa_id'  => (int) $empresa['id'],
@@ -850,6 +835,7 @@ class MarangatuClient
         }
 
         $duracionMs = (int) round((microtime(true) - $inicio) * 1000);
+        $this->asegurarConexionDb();
 
         model(MarangatuConsulta::class)->insert([
             'empresa_id'  => (int) $empresa['id'],
@@ -863,5 +849,91 @@ class MarangatuClient
         return $exitoso
             ? ['ok' => true, 'resultado' => $resultado]
             : ['ok' => false, 'error' => $error ?? 'Error desconocido'];
+    }
+
+    /**
+     * Excel e imputación del bot de comprobantes virtuales: tardan de uno a
+     * varios minutos y el hosting corta las requests web al proxy a los
+     * ~40 s (2026-12-10: Cloudflare devolvía 502), así que se arranca un
+     * trabajo en el login-service y se consulta su estado cada 5 s.
+     *
+     * @return array el resultado del login-service (con 'ok'), o
+     *               ['ok' => false, 'error' => ...]
+     */
+    private function ejecutarTrabajoComprobantes(array $empresa, array $parametros, int $limiteSegundos): array
+    {
+        $credenciales = ['usuario' => $empresa['ruc'], 'clave' => $empresa['marangatu_pass']];
+        $inicio       = $this->postProxy('/comprobantes-virtuales-iniciar.php', $credenciales + $parametros);
+
+        if (empty($inicio['ok']) || empty($inicio['job_id'])) {
+            return ['ok' => false, 'error' => $inicio['error'] ?? 'No se pudo iniciar el trabajo en el microservicio'];
+        }
+
+        $limite         = time() + $limiteSegundos;
+        $fallosSeguidos = 0;
+
+        while (time() < $limite) {
+            sleep(5);
+            $estado = $this->postProxy('/comprobantes-virtuales-estado.php', $credenciales + ['job_id' => $inicio['job_id']]);
+
+            if (empty($estado['ok'])) {
+                // Un corte de red aislado no debe tirar todo el trabajo.
+                if (++$fallosSeguidos >= 5) {
+                    return ['ok' => false, 'error' => 'No se pudo consultar el estado del trabajo: ' . ($estado['error'] ?? 'error desconocido')];
+                }
+
+                continue;
+            }
+            $fallosSeguidos = 0;
+
+            if (($estado['estado'] ?? '') === 'completo') {
+                $resultado = $estado['resultado'] ?? null;
+
+                return is_array($resultado) ? $resultado : ['ok' => false, 'error' => 'El microservicio terminó sin resultado'];
+            }
+            if (($estado['estado'] ?? '') === 'error') {
+                return ['ok' => false, 'error' => $estado['error'] ?? 'El microservicio terminó con error'];
+            }
+        }
+
+        return ['ok' => false, 'error' => "El trabajo no terminó en {$limiteSegundos} s"];
+    }
+
+    /** POST JSON al proxy; nunca tira excepción y siempre devuelve un array con 'ok'. */
+    private function postProxy(string $ruta, array $body): array
+    {
+        try {
+            $response = $this->http->request('POST', $this->baseUrl . $ruta, [
+                'headers'     => [
+                    'Content-Type'   => 'application/json',
+                    'X-Internal-Key' => $this->internalKey,
+                ],
+                'json'        => $body,
+                'timeout'     => 30,
+                'http_errors' => false,
+            ]);
+        } catch (Throwable $e) {
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+
+        $datos = json_decode((string) $response->getBody(), true);
+
+        return is_array($datos) ? $datos : ['ok' => false, 'error' => 'Respuesta no-JSON del proxy (HTTP ' . $response->getStatusCode() . ')'];
+    }
+
+    /**
+     * Las llamadas a Marangatú tardan minutos y el MySQL de producción corta
+     * las conexiones ociosas a los 60 s (wait_timeout): sin reconectar, el
+     * insert de auditoría que sigue falla con "MySQL server has gone away"
+     * (visto 2026-12-10).
+     */
+    private function asegurarConexionDb(): void
+    {
+        // close() + initialize() en vez de ping/reconnect(): esos ejecutan
+        // una query sobre la conexión muerta y ensucian el log con
+        // "MySQL server has gone away" aunque después reconecten bien.
+        $db = \Config\Database::connect();
+        $db->close();
+        $db->initialize();
     }
 }

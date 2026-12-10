@@ -25,6 +25,9 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     <button type="button" class="btn btn-ghost" id="btnAbrirPdf">Subir PDF</button>
     <button type="button" class="btn btn-ghost" id="btnAbrirImagenes">Subir imágenes</button>
     <button type="button" class="btn btn-primary" id="btnAbrirMarangatu">Importar Marangatú</button>
+    <?php if ($periodoTerminado): ?>
+      <button type="button" class="btn btn-ghost" id="btnAbrirComprobantesVirtuales" title="Corre ahora, para esta empresa y este período, el bot mensual que baja de Marangatú los comprobantes virtuales de Compras y Ventas y los imputa">Procesar comprobantes virtuales</button>
+    <?php endif; ?>
     <?php if ($registroSetHabilitado): ?>
       <a href="<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/registro-set') ?>" class="btn btn-danger" title="Descarga el .zip con el Registro SET del período (solo comprobantes aprobados y no virtuales/electrónicos)">Descargar Registro SET</a>
     <?php else: ?>
@@ -263,6 +266,39 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     </div>
   <?php endif; ?>
 </div>
+
+<!-- ============ modal: Procesar comprobantes virtuales (log en vivo) ============ -->
+<dialog id="dialogComprobantesVirtuales" style="border:none;border-radius:10px;padding:0;max-width:720px;width:94%">
+  <div style="padding:20px">
+    <h3 style="margin-top:0">Procesar comprobantes virtuales</h3>
+    <div id="cvIntro">
+      <p class="hint">
+        Corre ahora el mismo proceso del cron mensual, solo para esta empresa y <?= esc($periodo) ?>:
+        baja de Marangatú el Excel de comprobantes registrados de Compras y Ventas y lo importa a FACTICO
+        (los que ya existen no se duplican). Tarda varios minutos.
+      </p>
+      <label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px">
+        <input type="checkbox" id="cvImputar" checked style="margin-top:3px">
+        <span>También <strong>imputar</strong> los comprobantes en Marangatú ("Imputar todo"). Es una acción real ante la SET;
+          si ya estaban imputados, no hace nada.</span>
+      </label>
+      <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" class="btn btn-ghost" data-cerrar-dialog="dialogComprobantesVirtuales">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="btnIniciarComprobantesVirtuales">Procesar</button>
+      </div>
+    </div>
+
+    <div id="cvProgresoWrap" style="display:none">
+      <p class="hint" id="cvEstado">Iniciando…</p>
+      <pre id="cvLog" style="background:var(--paper-100);border-radius:8px;padding:12px;max-height:340px;overflow:auto;white-space:pre-wrap;font-size:12px;margin:10px 0"></pre>
+      <div id="cvOkWrap" class="alert alert-success" style="display:none;margin-top:14px"></div>
+      <div id="cvErrorWrap" class="alert alert-error" style="display:none;margin-top:14px"></div>
+      <div id="cvCerrarWrap" style="display:none;margin-top:16px;text-align:right">
+        <button type="button" class="btn btn-primary" id="btnCerrarComprobantesVirtuales">Cerrar y recargar</button>
+      </div>
+    </div>
+  </div>
+</dialog>
 
 <!-- ============ modal: Presentar talón RG 90 (progreso en vivo) ============ -->
 <dialog id="dialogPresentarTalon" style="border:none;border-radius:10px;padding:0;max-width:460px;width:90%">
@@ -1059,6 +1095,97 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
         pollearTalon(res.job_id);
       } catch (err) {
         terminarTalonConError('Error de red iniciando la presentación.');
+      }
+    });
+  }
+
+  // ---------- Procesar comprobantes virtuales: corre el comando del cron
+  // para esta empresa/período en segundo plano y muestra su log en vivo.
+  const btnAbrirCv = document.getElementById('btnAbrirComprobantesVirtuales');
+  if (btnAbrirCv) {
+    const dialogCv   = document.getElementById('dialogComprobantesVirtuales');
+    const introCv    = document.getElementById('cvIntro');
+    const progresoCv = document.getElementById('cvProgresoWrap');
+    const estadoCv   = document.getElementById('cvEstado');
+    const logCv      = document.getElementById('cvLog');
+    const okCv       = document.getElementById('cvOkWrap');
+    const errorCv    = document.getElementById('cvErrorWrap');
+    const cerrarCv   = document.getElementById('cvCerrarWrap');
+    const urlCv      = `<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/procesar-comprobantes-virtuales') ?>`;
+    let csrfCv = csrfInputGlobal ? csrfInputGlobal.value : '';
+    let inicioCvMs = null;
+    // El polling sigue solo mientras su job sea el actual del diálogo (un
+    // evento 'close' que llega tarde no corta el job siguiente).
+    let cvJobActual = null;
+
+    btnAbrirCv.addEventListener('click', () => {
+      cvJobActual = null;
+      document.getElementById('cvImputar').checked = true;
+      introCv.style.display = '';
+      progresoCv.style.display = 'none';
+      okCv.style.display = 'none';
+      errorCv.style.display = 'none';
+      cerrarCv.style.display = 'none';
+      logCv.textContent = '';
+      dialogCv.showModal();
+    });
+    document.getElementById('btnCerrarComprobantesVirtuales').addEventListener('click', () => location.reload());
+
+    function terminarCv(ok, mensaje) {
+      estadoCv.textContent = ok ? 'Terminó' : 'Terminó con errores';
+      const caja = ok ? okCv : errorCv;
+      caja.style.display = '';
+      caja.textContent = (ok ? '✅ ' : '❌ ') + mensaje;
+      cerrarCv.style.display = '';
+    }
+
+    async function pollearCv(jobId) {
+      if (jobId !== cvJobActual || !dialogCv.open) return;
+      let estado;
+      try {
+        const r = await fetch(`${urlCv}/estado/${jobId}`, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        estado = await r.json();
+      } catch (err) {
+        setTimeout(() => pollearCv(jobId), 4000);
+        return;
+      }
+      if (!estado.ok) { terminarCv(false, estado.error || 'No se pudo leer el estado.'); return; }
+      const abajo = logCv.scrollTop + logCv.clientHeight >= logCv.scrollHeight - 10;
+      logCv.textContent = estado.log || '(todavía sin salida)';
+      if (abajo) logCv.scrollTop = logCv.scrollHeight;
+      if (estado.terminado) {
+        terminarCv(estado.exit_code === 0, estado.exit_code === 0
+          ? 'Todos los pasos terminaron bien.'
+          : 'Algún paso falló: revisá las líneas con ERROR en el log de arriba.');
+        return;
+      }
+      const seg = Math.round((Date.now() - inicioCvMs) / 1000);
+      estadoCv.textContent = `Procesando… ${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')} transcurridos. Podés cerrar esta ventana: el proceso sigue en el servidor.`;
+      setTimeout(() => pollearCv(jobId), 4000);
+    }
+
+    document.getElementById('btnIniciarComprobantesVirtuales').addEventListener('click', async () => {
+      introCv.style.display = 'none';
+      progresoCv.style.display = '';
+      estadoCv.textContent = 'Iniciando…';
+      inicioCvMs = Date.now();
+      try {
+        const r = await fetch(`${urlCv}/iniciar`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            '<?= esc(csrf_header()) ?>': csrfCv,
+          },
+          body: JSON.stringify({ imputar: document.getElementById('cvImputar').checked }),
+        });
+        const res = await r.json();
+        if (res.csrf_token) csrfCv = res.csrf_token;
+        if (!res.ok) { terminarCv(false, res.error || 'No se pudo iniciar.'); return; }
+        cvJobActual = res.job_id;
+        pollearCv(res.job_id);
+      } catch (err) {
+        terminarCv(false, 'Error de red iniciando el proceso.');
       }
     });
   }
