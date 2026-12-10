@@ -833,7 +833,10 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
       } else {
         pasoDjIvaTexto.textContent = 'Declaración presentada';
         const numero = resultado && resultado.numero_orden ? resultado.numero_orden : '—';
-        okDjIvaWrap.textContent = `✅ Presentada correctamente. N° de orden: ${numero}.`;
+        okDjIvaWrap.textContent = `✅ Presentada correctamente. N° de orden: ${numero}.`
+          + (resultado && resultado.documento_id
+            ? ' La declaración normalizada quedó guardada en Documentos (recargá la página para verla).'
+            : ' ⚠️ No se pudo guardar la declaración normalizada: bajala de Marangatú y subila a mano.');
       }
       cerrarDjIvaWrap.style.display = '';
     }

@@ -3,8 +3,10 @@
 namespace App\Libraries\Integraciones;
 
 use App\Models\DeclaracionJurada;
+use App\Models\Documento;
 use App\Models\Empresa;
 use App\Models\MarangatuConsulta;
+use App\Models\TipoDocumento;
 use CodeIgniter\HTTP\CURLRequest;
 use Config\Integraciones;
 use Throwable;
@@ -364,7 +366,7 @@ class MarangatuClient
         }
 
         try {
-            $response = $this->http->request('POST', $this->baseUrl . '/presentar-dj-iva/iniciar', [
+            $response = $this->http->request('POST', $this->baseUrl . '/presentar-dj-iva.php', [
                 'headers' => [
                     'Content-Type'   => 'application/json',
                     'X-Internal-Key' => $this->internalKey,
@@ -404,8 +406,16 @@ class MarangatuClient
     public function obtenerEstadoPresentacionDjIva(array $empresa, string $jobId, string $periodo): array
     {
         try {
-            $response = $this->http->request('GET', $this->baseUrl . '/presentar-dj-iva/estado/' . rawurlencode($jobId), [
-                'headers' => ['X-Internal-Key' => $this->internalKey],
+            $response = $this->http->request('POST', $this->baseUrl . '/presentar-dj-iva-estado.php', [
+                'headers' => [
+                    'Content-Type'   => 'application/json',
+                    'X-Internal-Key' => $this->internalKey,
+                ],
+                'json'    => [
+                    'usuario' => $empresa['ruc'],
+                    'clave'   => $empresa['marangatu_pass'],
+                    'job_id'  => $jobId,
+                ],
                 'timeout' => 20,
             ]);
 
@@ -415,7 +425,16 @@ class MarangatuClient
             }
 
             if (in_array($decodificado['estado'] ?? null, ['completo', 'error'], true)) {
-                $this->registrarPresentacionDjUnaVez($empresa, $jobId, $periodo, $decodificado);
+                $documentoId = $this->registrarPresentacionDjUnaVez($empresa, $jobId, $periodo, $decodificado);
+                if ($documentoId) {
+                    $decodificado['resultado']['documento_id'] = $documentoId;
+                }
+            }
+
+            // El PDF de la declaración normalizada (~1 MB en base64) no se
+            // le manda al navegador: ya quedó guardado en Documentos.
+            if (isset($decodificado['resultado']) && is_array($decodificado['resultado'])) {
+                unset($decodificado['resultado']['declaracion_pdf_base64'], $decodificado['resultado']['respuesta_cruda']);
             }
 
             unset($decodificado['ok']);
@@ -428,7 +447,8 @@ class MarangatuClient
         }
     }
 
-    private function registrarPresentacionDjUnaVez(array $empresa, string $jobId, string $periodo, array $estado): void
+    /** @return int|null id del Documento con la declaración normalizada, si se guardó uno */
+    private function registrarPresentacionDjUnaVez(array $empresa, string $jobId, string $periodo, array $estado): ?int
     {
         $modelo = model(MarangatuConsulta::class);
 
@@ -439,11 +459,16 @@ class MarangatuClient
             ->first();
 
         if ($yaRegistrado) {
-            return;
+            return null;
         }
 
         $exitoso   = ($estado['estado'] ?? null) === 'completo';
         $resultado = $exitoso ? ($estado['resultado'] ?? null) : null;
+        $pdfBase64 = is_array($resultado) ? ($resultado['declaracion_pdf_base64'] ?? null) : null;
+        if (is_array($resultado)) {
+            unset($resultado['declaracion_pdf_base64']);
+        }
+        $documentoId = null;
 
         if ($exitoso && $resultado && empty($resultado['duplicada'])) {
             $this->guardarDeclaracionPresentada([
@@ -457,6 +482,10 @@ class MarangatuClient
                 'presentado_por'     => $resultado['presentado_por'] ?? null,
                 'casillas'           => $resultado['casillas'] ?? [],
             ]);
+
+            if ($pdfBase64) {
+                $documentoId = $this->guardarDeclaracionNormalizada($empresa, $periodo, $pdfBase64, $resultado['numero_orden'] ?? null);
+            }
         }
 
         $modelo->insert([
@@ -467,6 +496,59 @@ class MarangatuClient
             'respuesta'   => json_encode($exitoso ? $resultado : ($estado['error'] ?? null), JSON_UNESCAPED_UNICODE),
             'duracion_ms' => null,
         ]);
+
+        return $documentoId;
+    }
+
+    /**
+     * Guarda el PDF de la "Declaración Jurada Normalizada" (lo que muestra
+     * "Ver documento" en Marangatú justo después de presentar) como un
+     * Documento de tipo "Declaración Jurada" del período, igual que si se
+     * hubiera subido a mano con "Subir documento".
+     */
+    private function guardarDeclaracionNormalizada(array $empresa, string $periodo, string $pdfBase64, $numeroOrden): ?int
+    {
+        try {
+            $pdf = base64_decode($pdfBase64, true);
+            if ($pdf === false || strncmp($pdf, '%PDF', 4) !== 0) {
+                log_message('error', 'MarangatuClient::guardarDeclaracionNormalizada: el PDF recibido no es válido.');
+
+                return null;
+            }
+
+            $tipo = model(TipoDocumento::class)->where('nombre', 'Declaración Jurada')->first();
+            if (! $tipo) {
+                log_message('error', 'MarangatuClient::guardarDeclaracionNormalizada: no existe el tipo de documento "Declaración Jurada".');
+
+                return null;
+            }
+
+            $modelo = model(Documento::class);
+            $id     = $modelo->insert([
+                'empresa_id'        => (int) $empresa['id'],
+                'tipo_documento_id' => (int) $tipo['id'],
+                'periodo'           => $periodo,
+                'observacion'       => 'Declaración normalizada descargada de Marangatú al presentar' . ($numeroOrden ? " (N° de orden {$numeroOrden})" : '') . '.',
+                'usuario_id'        => session()->get('usuario_id'),
+            ], true);
+            if (! $id) {
+                return null;
+            }
+
+            $contadorId = $empresa['contador_id'] ?? session()->get('contador_id');
+            $carpeta    = WRITEPATH . 'uploads/documentos/' . $contadorId;
+            if (! is_dir($carpeta)) {
+                mkdir($carpeta, 0755, true);
+            }
+            file_put_contents($carpeta . '/' . $id . '.pdf', $pdf);
+            $modelo->skipValidation(true)->update($id, ['archivo' => $id . '.pdf']);
+
+            return (int) $id;
+        } catch (Throwable $e) {
+            log_message('error', 'MarangatuClient::guardarDeclaracionNormalizada: ' . $e->getMessage());
+
+            return null;
+        }
     }
 
     /**
