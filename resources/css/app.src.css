@@ -537,6 +537,93 @@
   .auth-foot a{ color:var(--ink-900); font-weight:600; text-decoration:none; }
   .auth-foot a:hover{ text-decoration:underline; }
 
+  /* ---------- celulares / pantallas angostas ----------
+     El sidebar pasa a ser un cajón que se abre con el botón de menú del
+     topbar (ver app.js: .shell.sb-open) en vez de una columna fija que
+     se come media pantalla. .collapsed (preferencia de escritorio, y el
+     auto-colapso de cargar.php) no aplica acá. */
+  .sb-backdrop{ display:none; }
+  @media (max-width:860px){
+    .shell, .shell.collapsed{ grid-template-columns:minmax(0,1fr); grid-template-rows:56px 1fr; grid-template-areas:"header" "main"; }
+    .sidebar{ position:fixed; top:0; bottom:0; left:0; width:min(284px, 84vw); z-index:900; transform:translateX(-100%); transition:transform .2s ease; box-shadow:var(--shadow-2); }
+    .shell.sb-open .sidebar{ transform:none; }
+    .shell.sb-open .sb-backdrop{ display:block; position:fixed; inset:0; z-index:899; background:color-mix(in srgb, #000 45%, transparent); }
+    .shell.collapsed .sb-brand .word, .shell.collapsed .sb-label, .shell.collapsed .sb-groupname, .shell.collapsed .empresa-card .meta, .shell.collapsed .sb-chevron{ display:revert; }
+    .shell.collapsed .sb-label{ display:block; }
+    .shell.collapsed .sb-brand{ justify-content:flex-start; padding:0 18px; }
+    .shell.collapsed .nav-item{ justify-content:flex-start; padding:10px 10px; }
+    .shell.collapsed .empresa-card{ justify-content:flex-start; padding:9px 10px; }
+    .nav-item{ padding:10px 10px; font-size:14.5px; }
+
+    header.topbar{ position:sticky; top:0; z-index:50; padding:0 10px; gap:8px; height:56px; }
+    .icon-btn{ width:40px; height:40px; flex:none; }
+    .crumb{ flex:1; font-size:13px; }
+    .crumb .studio{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+    .crumb:has(.empresa-chip) .studio, .crumb:has(.empresa-chip) .sep{ display:none; }
+    .empresa-chip{ min-width:0; }
+    .empresa-chip span{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+    .user-pill .who{ display:none; }
+    .user-pill{ padding:4px; }
+
+    main.content{ padding:16px 12px 48px; overflow-x:hidden; min-width:0; }
+    .page-head{ align-items:flex-start; margin-bottom:16px; gap:10px; }
+    .page-head > *{ min-width:0; max-width:100%; }
+    .page-head h1{ font-size:19px; }
+    .page-head > div:last-child:not(:first-child){ display:flex; flex-wrap:wrap; gap:8px; }
+
+    .grid-2, .grid-2[style]{ grid-template-columns:minmax(0,1fr) !important; }
+    .kpi-row{ grid-template-columns:repeat(auto-fit, minmax(150px,1fr)); gap:10px; }
+    .kpi{ padding:14px; }
+    .kpi .value{ font-size:21px; word-break:break-word; }
+
+    /* tablas: nunca cortadas por el overflow:hidden de .card — scroll
+       horizontal dentro de la tarjeta, como .table-wrap. */
+    .card{ overflow-x:auto; -webkit-overflow-scrolling:touch; }
+    .card-head{ flex-wrap:wrap; padding:14px; }
+    thead th{ padding:8px 10px; }
+    tbody td{ padding:10px 10px; }
+    .table-actions{ flex-wrap:wrap; }
+
+    .filters > *{ flex:1 1 140px; min-width:0 !important; }
+    .select, .input{ font-size:16px; } /* <16px hace que iOS haga zoom al enfocar */
+    .field input[type=text], .field input[type=password], .field input[type=email], .field input[type=number], .field select, .field input[type=date], .field textarea, .auth-card .field select{ font-size:16px; }
+
+    .form-card{ max-width:100%; }
+    .tab-panel, .form-panel{ padding:16px; }
+    .form-actions{ flex-wrap:wrap; padding:14px 16px; }
+    .form-actions .btn{ flex:1 1 auto; justify-content:center; }
+
+    dialog{ max-width:calc(100vw - 20px) !important; width:calc(100vw - 20px) !important; max-height:calc(100dvh - 20px); overflow:auto; }
+    dialog > div[style*="justify-content:flex-end"], dialog div[style*="justify-content:flex-end"]{ flex-wrap:wrap; }
+
+    .cuenta-modal-backdrop{ padding:8px; padding-top:8vh; }
+    .cuenta-modal{ max-height:80vh; }
+
+    /* carga de comprobantes */
+    .carga-grid-sin-titulo{ height:auto; }
+    .foto-viewport{ max-height:60vh; }
+    .foto-panel{ min-height:260px; }
+    .carga-entrada{ overflow:visible; padding:11px 12px; }
+    .carga-entrada .field-grid.carga-entrada-mitad{ grid-template-columns:minmax(0,1fr); }
+    .carga-entrada--densa .carga-densa-columnas{ grid-template-columns:minmax(0,1fr); }
+    .carga-entrada--densa .field label{ flex-basis:110px; }
+    .carga-empresa-activa{ border-right:0; padding-right:0; }
+    body.embed .carga-grid{ height:auto; }
+    body.embed .foto-panel{ border-right:0; border-bottom:1px solid var(--line); }
+
+    .auth-card{ padding:28px 20px; }
+
+    .tabla-cuentas-config .cuenta-picker-wrap, .tabla-cuentas-config .input{ min-width:200px; }
+    .tabla-cuentas-config th:nth-child(3), .tabla-cuentas-config th:nth-child(4), .tabla-cuentas-config td.marca{ width:48px; }
+    .carga-entrada .field:has(.radio-row){ grid-column:1/-1; }
+  }
+  @media (max-width:600px){
+    .field-grid{ grid-template-columns:minmax(0,1fr); }
+    .field.span-2{ grid-column:auto; }
+    .carga-entrada .field-grid{ grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); }
+    .btn{ white-space:normal; }
+  }
+
   ::-webkit-scrollbar{ width:10px; height:10px; }
   ::-webkit-scrollbar-thumb{ background:var(--line-strong); border-radius:99px; border:2px solid var(--paper-50); }
   .sidebar::-webkit-scrollbar-thumb{ background:color-mix(in srgb, var(--sidebar-fg, #fff) 15%, transparent); border-color:transparent; }

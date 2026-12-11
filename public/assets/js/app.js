@@ -12,7 +12,20 @@
     if (localStorage.getItem('factico:sidebar') === 'collapsed') {
       shell.classList.add('collapsed');
     }
+    // en pantallas angostas el sidebar es un cajón (ver @media en
+    // app.src.css): el mismo botón lo abre/cierra sin tocar la
+    // preferencia de colapsado de escritorio.
+    const esAngosto = () => window.matchMedia('(max-width:860px)').matches;
+    const backdrop = document.createElement('div');
+    backdrop.className = 'sb-backdrop';
+    shell.appendChild(backdrop);
+    backdrop.addEventListener('click', () => shell.classList.remove('sb-open'));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') shell.classList.remove('sb-open'); });
+    shell.querySelectorAll('.sidebar a.nav-item, .sidebar a.empresa-card').forEach(a => {
+      a.addEventListener('click', () => shell.classList.remove('sb-open'));
+    });
     toggleSb.addEventListener('click', () => {
+      if (esAngosto()) { shell.classList.toggle('sb-open'); return; }
       shell.classList.toggle('collapsed');
       localStorage.setItem('factico:sidebar', shell.classList.contains('collapsed') ? 'collapsed' : 'open');
     });
