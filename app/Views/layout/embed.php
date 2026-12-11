@@ -18,7 +18,7 @@ $accentColor2 = isset($empresaActiva) ? empresa_color_secundario($empresaActiva)
 ?>
 <body class="embed" style="--accent: <?= esc($accentColor, 'attr') ?>; --accent-2: <?= esc($accentColor2, 'attr') ?>">
 <?= $this->renderSection('content') ?>
-<script src="<?= base_url('assets/js/app.js') ?>"></script>
+<script src="<?= base_url('assets/js/app.js') ?>?v=<?= filemtime(FCPATH . 'assets/js/app.js') ?>"></script>
 <?= $this->renderSection('scripts') ?>
 </body>
 </html>
