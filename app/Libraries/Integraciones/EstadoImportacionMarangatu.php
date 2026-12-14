@@ -17,10 +17,12 @@ use DateTimeZone;
 class EstadoImportacionMarangatu
 {
     private const PASOS = [
-        'excel_COMPRAS'      => 'Compras · descarga e importación',
+        // Mismo orden en que corre el bot: primero se imputa y después se
+        // baja el Excel (que solo trae lo ya imputado).
         'imputacion_compras' => 'Compras · imputación en Marangatú',
-        'excel_VENTAS'       => 'Ventas · descarga e importación',
+        'excel_COMPRAS'      => 'Compras · descarga e importación',
         'imputacion_ventas'  => 'Ventas · imputación en Marangatú',
+        'excel_VENTAS'       => 'Ventas · descarga e importación',
     ];
 
     /**

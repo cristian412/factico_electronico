@@ -17,15 +17,9 @@ use Throwable;
  * PERÍODO ANTERIOR al mes en que corre (pensado para cron el día 5 — ver
  * abajo) en dos pasos independientes:
  *
- *   1. Descarga el Excel real "Detalle de Comprobantes Registrados"
- *      (MarangatuClient::descargarExcelComprobantesRegistrados) y lo importa
- *      con el mismo ImportadorMarangatu que ya usa la pantalla manual
- *      "Importar Marangatú" — así los comprobantes (con Gravado 10%/5%, CDC,
- *      etc.) y sus asientos quedan en FACTICO sin que nadie tenga que bajar
- *      el archivo a mano.
- *   2. Imputa (modo "Imputar todo") esos comprobantes ante el SET hacia una
+ *   1. Imputa (modo "Imputar todo") los comprobantes pendientes ante el SET hacia una
  *      o más obligaciones (MarangatuClient::imputarComprobantes) — esto es
- *      una acción de cumplimiento tributario real, independiente del paso 1
+ *      una acción de cumplimiento tributario real, independiente del paso 2
  *      (uno puede fallar sin afectar al otro). `marangatu_obligacion_imputacion`
  *      es OPCIONAL: si la empresa no la tiene configurada, el microservicio
  *      las detecta solas leyendo "Mi Perfil > Obligaciones" del RUC —
@@ -35,6 +29,13 @@ use Throwable;
  *      Configurarla a mano sigue funcionando como override explícito (fuerza
  *      una sola); dejarla en "No Imputar" sigue salteando la imputación a
  *      propósito para esa empresa.
+ *   2. Descarga el Excel real "Detalle de Comprobantes Registrados"
+ *      (MarangatuClient::descargarExcelComprobantesRegistrados) y lo importa
+ *      con el mismo ImportadorMarangatu que ya usa la pantalla manual
+ *      "Importar Marangatú" — así los comprobantes (con Gravado 10%/5%, CDC,
+ *      etc.) y sus asientos quedan en FACTICO sin que nadie tenga que bajar
+ *      el archivo a mano. Va DESPUÉS de imputar: el Excel solo lista lo
+ *      ya imputado (si no, lo recién imputado quedaba afuera).
  *
  * Un paso fallido para una empresa no aborta el resto — se loguea y sigue
  * con la siguiente combinación empresa/tipo. Todo intento (éxito o error)
@@ -196,7 +197,33 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
             $this->fallos[] = ['empresa' => $empresa['razon_social'], 'contador_id' => (int) $empresa['contador_id'], 'detalle' => "{$tipoRegistro}: {$detalle}"];
         };
 
-        // Paso 1: Excel -> ImportadorMarangatu (igual que la pantalla manual).
+        // Paso 1: imputación real ante el SET. Va ANTES del Excel porque el
+        // "Detalle de Comprobantes Registrados" solo lista lo ya imputado:
+        // si se bajaba primero, los comprobantes recién imputados quedaban
+        // afuera de FACTICO (pasó el 2026-12-14, empresa 25: "Imputados 6"
+        // pero 0 cargados). Un fallo acá no impide intentar el Excel.
+        // "No Imputar" explícito es la única forma de saltear esto a
+        // propósito — dejarlo vacío lo deja en manos de la autodetección
+        // del microservicio (null = "detectala sola").
+        if (! $sinImputar && $empresa['marangatu_obligacion_imputacion'] !== 'no_imputar') {
+            $obligacion = $empresa['marangatu_obligacion_imputacion'] ?: null;
+            $imputacion = $cliente->imputarComprobantes($empresa, $tipoRegistro, $anio, $mes, $obligacion);
+
+            if (! $imputacion['ok']) {
+                CLI::write("{$prefijo}: ERROR al imputar — {$imputacion['error']}", 'red');
+                $fallo("no se pudo imputar — {$imputacion['error']}");
+            } elseif (! empty($imputacion['sin_obligacion_detectada'])) {
+                CLI::write("{$prefijo}: no se detectó ninguna obligación (IVA General/IRP-RSP/IRE) activa para este RUC, no se imputó nada.", 'yellow');
+            } elseif (! empty($imputacion['sin_pendientes'])) {
+                CLI::write("{$prefijo}: sin comprobantes pendientes de imputación.", 'green');
+            } else {
+                $obligaciones = implode(', ', $imputacion['obligaciones_usadas'] ?? []);
+                CLI::write("{$prefijo}: imputados {$imputacion['cantidad_comprobantes']} comprobante(s) hacia {$obligaciones} — {$imputacion['mensaje']}", 'green');
+            }
+        }
+
+        // Paso 2: Excel -> ImportadorMarangatu (igual que la pantalla manual),
+        // ya con lo recién imputado incluido.
         $descarga = $cliente->descargarExcelComprobantesRegistrados($empresa, $tipoRegistro, $fechaDesde, $fechaHasta);
 
         if (! $descarga['ok']) {
@@ -213,29 +240,6 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
                 CLI::write("{$prefijo}: ERROR al importar el Excel descargado — {$e->getMessage()}", 'red');
                 $fallo("no se pudo importar el Excel — {$e->getMessage()}");
             }
-        }
-
-        // Paso 2: imputación real ante el SET (independiente del paso 1).
-        // "No Imputar" explícito es la única forma de saltear esto a
-        // propósito — dejarlo vacío ya no salta el paso, lo deja en manos
-        // de la autodetección del microservicio (null = "detectala sola").
-        if ($sinImputar || $empresa['marangatu_obligacion_imputacion'] === 'no_imputar') {
-            return;
-        }
-
-        $obligacion = $empresa['marangatu_obligacion_imputacion'] ?: null;
-        $imputacion = $cliente->imputarComprobantes($empresa, $tipoRegistro, $anio, $mes, $obligacion);
-
-        if (! $imputacion['ok']) {
-            CLI::write("{$prefijo}: ERROR al imputar — {$imputacion['error']}", 'red');
-            $fallo("no se pudo imputar — {$imputacion['error']}");
-        } elseif (! empty($imputacion['sin_obligacion_detectada'])) {
-            CLI::write("{$prefijo}: no se detectó ninguna obligación (IVA General/IRP-RSP/IRE) activa para este RUC, no se imputó nada.", 'yellow');
-        } elseif (! empty($imputacion['sin_pendientes'])) {
-            CLI::write("{$prefijo}: sin comprobantes pendientes de imputación.", 'green');
-        } else {
-            $obligaciones = implode(', ', $imputacion['obligaciones_usadas'] ?? []);
-            CLI::write("{$prefijo}: imputados {$imputacion['cantidad_comprobantes']} comprobante(s) hacia {$obligaciones} — {$imputacion['mensaje']}", 'green');
         }
     }
 

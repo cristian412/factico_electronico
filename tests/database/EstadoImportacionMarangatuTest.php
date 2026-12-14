@@ -89,7 +89,7 @@ final class EstadoImportacionMarangatuTest extends CIUnitTestCase
         $this->assertTrue($estado['ok']);
         $this->assertSame('10/12/2026 12:02', $estado['fecha']); // UTC → hora de Paraguay
         $this->assertCount(3, $estado['pasos']);
-        $this->assertSame('Nada pendiente de imputar.', $estado['pasos'][1]['detalle']);
+        $this->assertSame('Nada pendiente de imputar.', $estado['pasos'][0]['detalle']);
         $this->assertStringContainsString('no tiene comprobantes', $estado['pasos'][2]['detalle']);
     }
 
