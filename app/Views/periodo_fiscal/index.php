@@ -906,7 +906,11 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
       dialogDjIva.showModal();
     });
 
-    dialogDjIva.addEventListener('close', () => { djIvaCancelado = true; });
+    dialogDjIva.addEventListener('close', () => {
+      djIvaCancelado = true;
+      // Ya presentada: se recarga para que aparezca el documento guardado.
+      if (okDjIvaWrap.style.display !== 'none') location.reload();
+    });
 
     function formatoEtaDjIva(segundos) {
       if (segundos < 60) return `~${Math.max(1, Math.round(segundos))}s restantes`;
@@ -948,7 +952,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
         const numero = resultado && resultado.numero_orden ? resultado.numero_orden : '—';
         okDjIvaWrap.textContent = `✅ Presentada correctamente. N° de orden: ${numero}.`
           + (resultado && resultado.documento_id
-            ? ' La declaración normalizada quedó guardada en Documentos (recargá la página para verla).'
+            ? ' La declaración normalizada quedó guardada en Documentos (se ve al cerrar esta ventana).'
             : ' ⚠️ No se pudo guardar la declaración normalizada: bajala de Marangatú y subila a mano.');
       }
       cerrarDjIvaWrap.style.display = '';
@@ -1049,7 +1053,10 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
       dialogTalon.showModal();
     });
 
-    dialogTalon.addEventListener('close', () => { talonCancelado = true; });
+    dialogTalon.addEventListener('close', () => {
+      talonCancelado = true;
+      if (okTalon.style.display !== 'none') location.reload();
+    });
 
     function terminarTalonConError(mensaje) {
       barraTalon.style.width = '100%';
@@ -1070,7 +1077,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
         ? `ℹ️ El talón ya estaba presentado en Marangatú (N° ${numero}) — no se presentó de nuevo.`
         : `✅ Talón presentado correctamente. N° ${numero}.`;
       if (r.documento_id) {
-        texto += ' El comprobante quedó guardado en Documentos (recargá la página para verlo).';
+        texto += ' El comprobante quedó guardado en Documentos (se ve al cerrar esta ventana).';
       } else if (r.constancia_existente) {
         texto += ' Ya había una constancia RG 90 cargada para este período, así que no se guardó otra.';
       } else {
