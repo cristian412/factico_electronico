@@ -18,7 +18,7 @@ use Throwable;
  * abajo) en dos pasos independientes:
  *
  *   1. Imputa (modo "Imputar todo") los comprobantes pendientes ante el SET hacia una
- *      o más obligaciones (MarangatuClient::imputarComprobantes) — esto es
+ *      o más obligaciones (MarangatuClient::procesarComprobantesVirtuales) — esto es
  *      una acción de cumplimiento tributario real, independiente del paso 2
  *      (uno puede fallar sin afectar al otro). `marangatu_obligacion_imputacion`
  *      es OPCIONAL: si la empresa no la tiene configurada, el microservicio
@@ -30,15 +30,18 @@ use Throwable;
  *      una sola); dejarla en "No Imputar" sigue salteando la imputación a
  *      propósito para esa empresa.
  *   2. Descarga el Excel real "Detalle de Comprobantes Registrados"
- *      (MarangatuClient::descargarExcelComprobantesRegistrados) y lo importa
+ *      (también en procesarComprobantesVirtuales) y lo importa
  *      con el mismo ImportadorMarangatu que ya usa la pantalla manual
  *      "Importar Marangatú" — así los comprobantes (con Gravado 10%/5%, CDC,
  *      etc.) y sus asientos quedan en FACTICO sin que nadie tenga que bajar
  *      el archivo a mano. Va DESPUÉS de imputar: el Excel solo lista lo
  *      ya imputado (si no, lo recién imputado quedaba afuera).
  *
- * Un paso fallido para una empresa no aborta el resto — se loguea y sigue
- * con la siguiente combinación empresa/tipo. Todo intento (éxito o error)
+ * Los cuatro pasos de una empresa van en UNA sola sesión de Marangatú. Un
+ * paso fallido no aborta el resto. Si lo que falla es el ingreso, no se
+ * vuelve a intentar: se sigue con la próxima empresa, salvo que Marangatú
+ * pida el Código de Seguridad (captcha) — ahí se corta la corrida entera,
+ * porque seguir ingresando solo alarga el bloqueo. Todo intento (éxito o error)
  * queda en `marangatu_consultas` vía los propios métodos de MarangatuClient.
  *
  * Pensado para cron, UNA vez por mes, día 5 (margen para que los emisores
@@ -60,10 +63,11 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
         '--sin-aviso'   => 'No manda el email de aviso de errores (lo usa el botón del período, que muestra el log en vivo).',
     ];
 
-    private const TIPOS_REGISTRO = ['COMPRAS', 'VENTAS'];
-
     /** @var list<array{empresa: string, contador_id: int, detalle: string}> */
     private array $fallos = [];
+
+    /** Marangatú pidió el Código de Seguridad: no se ingresa más en esta corrida. */
+    private bool $pideCaptcha = false;
 
     public function run(array $params)
     {
@@ -94,12 +98,19 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
         [$periodo, $fechaDesde, $fechaHasta, $anio, $mes] = $periodoParam ? $this->datosPeriodo((string) $periodoParam) : $this->periodoAnterior();
         CLI::write("Procesando período {$periodo} ({$fechaDesde} a {$fechaHasta}) para " . count($empresas) . ' empresa(s)' . ($sinImputar ? ', SIN imputar' : '') . '...');
 
-        $cliente           = new MarangatuClient();
+        $cliente           = $this->crearCliente();
         $importador        = new ImportadorMarangatu();
         $procesadas        = 0;
         $errores           = 0;
 
         foreach ($empresas as $empresa) {
+            if ($this->pideCaptcha) {
+                CLI::write("{$empresa['razon_social']}: no se procesó, Marangatú está pidiendo el Código de Seguridad.", 'yellow');
+                $this->fallos[] = ['empresa' => $empresa['razon_social'], 'contador_id' => (int) $empresa['contador_id'], 'detalle' => 'no se procesó: Marangatú está pidiendo el Código de Seguridad'];
+
+                continue;
+            }
+
             if (empty($empresa['marangatu_pass'])) {
                 CLI::write("{$empresa['razon_social']}: sin clave de Marangatú cargada, se omite.", 'yellow');
                 $this->fallos[] = ['empresa' => $empresa['razon_social'], 'contador_id' => (int) $empresa['contador_id'], 'detalle' => 'sin clave de Marangatú cargada, no se procesó'];
@@ -114,9 +125,7 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
             TenantContext::set((int) $empresa['contador_id']);
 
             try {
-                foreach (self::TIPOS_REGISTRO as $tipoRegistro) {
-                    $this->procesarTipoRegistro($empresa, $tipoRegistro, $periodo, $fechaDesde, $fechaHasta, $anio, $mes, $cliente, $importador, $sinImputar);
-                }
+                $this->procesarEmpresa($empresa, $periodo, $fechaDesde, $fechaHasta, $anio, $mes, $cliente, $importador, $sinImputar);
                 $procesadas++;
             } catch (Throwable $e) {
                 log_message('error', 'ProcesarComprobantesVirtualesMarangatu(' . $empresa['id'] . '): ' . $e->getMessage());
@@ -180,9 +189,26 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
         }
     }
 
-    private function procesarTipoRegistro(
+    /** Aparte para poder simularlo en los tests. */
+    protected function crearCliente(): MarangatuClient
+    {
+        return new MarangatuClient();
+    }
+
+    /** Mensaje claro para el error que impidió procesar la empresa; anota si Marangatú pide captcha. */
+    private function errorDeSesion(string $error): string
+    {
+        if (preg_match('/c[oó]digo de seguridad/iu', $error)) {
+            $this->pideCaptcha = true;
+
+            return 'Marangatú está pidiendo el Código de Seguridad (captcha) para ingresar. No indica que la clave esté mal: suele pasar después de muchos ingresos seguidos. Se cortó acá para no empeorarlo; esperá un rato antes de reintentar.';
+        }
+
+        return $error;
+    }
+
+    private function procesarEmpresa(
         array $empresa,
-        string $tipoRegistro,
         string $periodo,
         string $fechaDesde,
         string $fechaHasta,
@@ -190,56 +216,89 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
         int $mes,
         MarangatuClient $cliente,
         ImportadorMarangatu $importador,
-        bool $sinImputar = false
+        bool $sinImputar
     ): void {
-        $prefijo = "{$empresa['razon_social']} · {$tipoRegistro}";
-        $fallo   = function (string $detalle) use ($empresa, $tipoRegistro): void {
-            $this->fallos[] = ['empresa' => $empresa['razon_social'], 'contador_id' => (int) $empresa['contador_id'], 'detalle' => "{$tipoRegistro}: {$detalle}"];
-        };
+        // "No Imputar" explícito es la única forma de saltear la imputación a
+        // propósito — dejarlo vacío (null) lo deja en manos de la
+        // autodetección del microservicio.
+        $obligacion = $empresa['marangatu_obligacion_imputacion'] ?: null;
+        $imputar    = ! $sinImputar && $obligacion !== 'no_imputar';
 
-        // Paso 1: imputación real ante el SET. Va ANTES del Excel porque el
-        // "Detalle de Comprobantes Registrados" solo lista lo ya imputado:
-        // si se bajaba primero, los comprobantes recién imputados quedaban
-        // afuera de FACTICO (pasó el 2026-12-14, empresa 25: "Imputados 6"
-        // pero 0 cargados). Un fallo acá no impide intentar el Excel.
-        // "No Imputar" explícito es la única forma de saltear esto a
-        // propósito — dejarlo vacío lo deja en manos de la autodetección
-        // del microservicio (null = "detectala sola").
-        if (! $sinImputar && $empresa['marangatu_obligacion_imputacion'] !== 'no_imputar') {
-            $obligacion = $empresa['marangatu_obligacion_imputacion'] ?: null;
-            $imputacion = $cliente->imputarComprobantes($empresa, $tipoRegistro, $anio, $mes, $obligacion);
+        $resultado = $cliente->procesarComprobantesVirtuales(
+            $empresa,
+            $fechaDesde,
+            $fechaHasta,
+            $anio,
+            $mes,
+            $imputar,
+            $imputar ? $obligacion : null,
+            // La pantalla del período lee estas líneas para la barra de progreso.
+            static fn (string $paso, int $hechos, int $total) => CLI::write("[{$hechos}/{$total}] {$paso}...")
+        );
 
-            if (! $imputacion['ok']) {
-                CLI::write("{$prefijo}: ERROR al imputar — {$imputacion['error']}", 'red');
-                $fallo("no se pudo imputar — {$imputacion['error']}");
-            } elseif (! empty($imputacion['sin_obligacion_detectada'])) {
-                CLI::write("{$prefijo}: no se detectó ninguna obligación (IVA General/IRP-RSP/IRE) activa para este RUC, no se imputó nada.", 'yellow');
-            } elseif (! empty($imputacion['sin_pendientes'])) {
-                CLI::write("{$prefijo}: sin comprobantes pendientes de imputación.", 'green');
-            } else {
-                $obligaciones = implode(', ', $imputacion['obligaciones_usadas'] ?? []);
-                CLI::write("{$prefijo}: imputados {$imputacion['cantidad_comprobantes']} comprobante(s) hacia {$obligaciones} — {$imputacion['mensaje']}", 'green');
-            }
+        if (! $resultado['ok']) {
+            $error = $this->errorDeSesion((string) ($resultado['error'] ?? 'Error desconocido'));
+            CLI::write("{$empresa['razon_social']}: ERROR — {$error}", 'red');
+            $this->anotarFallo($empresa, $error);
+
+            return;
         }
 
-        // Paso 2: Excel -> ImportadorMarangatu (igual que la pantalla manual),
-        // ya con lo recién imputado incluido.
-        $descarga = $cliente->descargarExcelComprobantesRegistrados($empresa, $tipoRegistro, $fechaDesde, $fechaHasta);
-
-        if (! $descarga['ok']) {
-            CLI::write("{$prefijo}: ERROR al descargar el Excel — {$descarga['error']}", 'red');
-            $fallo("no se pudo descargar el Excel — {$descarga['error']}");
-        } elseif (! empty($descarga['sin_comprobantes'])) {
-            CLI::write("{$prefijo}: Marangatú no tiene comprobantes registrados en el período, nada que importar.", 'green');
-        } else {
-            try {
-                $resumen = $importador->importar($descarga['ruta'], (int) $empresa['id'], $periodo);
-                CLI::write("{$prefijo}: {$resumen['nuevos']} nuevo(s), {$resumen['ya_existian']} ya existían, " . count($resumen['con_error']) . ' con error de fila.', 'green');
-            } catch (Throwable $e) {
-                log_message('error', "ProcesarComprobantesVirtualesMarangatu importar({$empresa['id']},{$tipoRegistro}): " . $e->getMessage());
-                CLI::write("{$prefijo}: ERROR al importar el Excel descargado — {$e->getMessage()}", 'red');
-                $fallo("no se pudo importar el Excel — {$e->getMessage()}");
+        foreach ($resultado['pasos'] as $paso) {
+            if ($paso['operacion'] === 'imputar') {
+                $this->informarImputacion($empresa, $paso);
+            } else {
+                $this->importarExcel($empresa, $paso, $periodo, $importador);
             }
+        }
+    }
+
+    private function anotarFallo(array $empresa, string $detalle): void
+    {
+        $this->fallos[] = ['empresa' => $empresa['razon_social'], 'contador_id' => (int) $empresa['contador_id'], 'detalle' => $detalle];
+    }
+
+    private function informarImputacion(array $empresa, array $paso): void
+    {
+        $prefijo = "{$empresa['razon_social']} · {$paso['tipo_registro']}";
+
+        if (empty($paso['ok'])) {
+            CLI::write("{$prefijo}: ERROR al imputar — {$paso['error']}", 'red');
+            $this->anotarFallo($empresa, "{$paso['tipo_registro']}: no se pudo imputar — {$paso['error']}");
+        } elseif (! empty($paso['sin_obligacion_detectada'])) {
+            CLI::write("{$prefijo}: no se detectó ninguna obligación (IVA General/IRP-RSP/IRE) activa para este RUC, no se imputó nada.", 'yellow');
+        } elseif (! empty($paso['sin_pendientes'])) {
+            CLI::write("{$prefijo}: sin comprobantes pendientes de imputación.", 'green');
+        } else {
+            $obligaciones = implode(', ', $paso['obligaciones_usadas'] ?? []);
+            CLI::write("{$prefijo}: imputados {$paso['cantidad_comprobantes']} comprobante(s) hacia {$obligaciones} — {$paso['mensaje']}", 'green');
+        }
+    }
+
+    /** Excel -> ImportadorMarangatu (igual que la pantalla manual), ya con lo recién imputado incluido. */
+    private function importarExcel(array $empresa, array $paso, string $periodo, ImportadorMarangatu $importador): void
+    {
+        $prefijo = "{$empresa['razon_social']} · {$paso['tipo_registro']}";
+
+        if (empty($paso['ok'])) {
+            CLI::write("{$prefijo}: ERROR al descargar el Excel — {$paso['error']}", 'red');
+            $this->anotarFallo($empresa, "{$paso['tipo_registro']}: no se pudo descargar el Excel — {$paso['error']}");
+
+            return;
+        }
+        if (! empty($paso['sin_comprobantes'])) {
+            CLI::write("{$prefijo}: Marangatú no tiene comprobantes registrados en el período, nada que importar.", 'green');
+
+            return;
+        }
+
+        try {
+            $resumen = $importador->importar($paso['ruta'], (int) $empresa['id'], $periodo);
+            CLI::write("{$prefijo}: {$resumen['nuevos']} nuevo(s), {$resumen['ya_existian']} ya existían, " . count($resumen['con_error']) . ' con error de fila.', 'green');
+        } catch (Throwable $e) {
+            log_message('error', "ProcesarComprobantesVirtualesMarangatu importar({$empresa['id']},{$paso['tipo_registro']}): " . $e->getMessage());
+            CLI::write("{$prefijo}: ERROR al importar el Excel descargado — {$e->getMessage()}", 'red');
+            $this->anotarFallo($empresa, "{$paso['tipo_registro']}: no se pudo importar el Excel — {$e->getMessage()}");
         }
     }
 

@@ -193,138 +193,110 @@ class MarangatuClient
     }
 
     /**
-     * Descarga el Excel real "Detalle de Comprobantes Registrados" (Gravado
-     * 10%/5%, Exento, CDC, Condición, Imputa IVA/IRE/IRP incluidos — las
-     * columnas que comprobantesRegistrados() NO trae, ver docblock de esta
-     * clase) y lo guarda en writable/, listo para
-     * ImportadorMarangatu::importar(). Usada por
-     * ProcesarComprobantesVirtualesMarangatu en vez del flujo manual
-     * "descargar de Marangatú → subir a Importar Marangatú".
+     * Bot de comprobantes virtuales de una empresa con UN solo ingreso a
+     * Marangatú: por Compras y Ventas imputa (si $imputar) y después baja el
+     * Excel "Detalle de Comprobantes Registrados" (con Gravado 10%/5%,
+     * Exento, CDC, Condición e Imputa IVA/IRE/IRP, que
+     * consultarComprobantesRegistrados() NO trae), listo para
+     * ImportadorMarangatu::importar(). Antes cada paso era un login nuevo y
+     * Marangatú terminaba pidiendo el Código de Seguridad (2026-12-10 y 21).
      *
-     * @return array{ok: bool, ruta?: string, error?: string}
+     * La imputación ("Imputar todo") ESCRIBE de verdad ante el SET.
+     * $obligacion es OPCIONAL: con null el microservicio detecta TODAS las
+     * obligaciones activas del RUC (IVA GENERAL/IRP-RSP/IRE son checkboxes
+     * independientes); pasarla fuerza una sola.
+     *
+     * $progreso(string $paso, int $hechos, int $total) se llama cada vez que
+     * el microservicio cambia de paso.
+     *
+     * @return array{ok: bool, pasos?: list<array>, error?: string} 'ok' false = no se
+     *         hizo ningún paso (o no se sabe); cada paso trae operacion (imputar|excel),
+     *         tipo_registro, ok, error y sus datos ('ruta' en el Excel).
      */
-    public function descargarExcelComprobantesRegistrados(
+    public function procesarComprobantesVirtuales(
         array $empresa,
-        string $tipoRegistro,
         string $fechaDesde,
-        string $fechaHasta
+        string $fechaHasta,
+        int $anio,
+        int $mes,
+        bool $imputar,
+        ?string $obligacion = null,
+        ?callable $progreso = null
     ): array {
         if (empty($empresa['marangatu_pass'])) {
             return ['ok' => false, 'error' => 'Esta empresa no tiene configurada la clave de Marangatú (Editar empresa → Portales fiscales).'];
         }
 
         $inicio    = microtime(true);
-        $exitoso   = false;
-        $error     = null;
-        $ruta      = null;
-
-        try {
-            $decodificado = $this->ejecutarTrabajoComprobantes($empresa, [
-                'operacion'     => 'excel',
-                'tipo_registro' => $tipoRegistro,
-                'fecha_desde'   => $fechaDesde,
-                'fecha_hasta'   => $fechaHasta,
-            ], 300);
-
-            if (! empty($decodificado['ok']) && ! empty($decodificado['sin_comprobantes'])) {
-                // Período sin comprobantes en Marangatú: no hay Excel que bajar.
-                $exitoso = true;
-            } elseif (is_array($decodificado) && ! empty($decodificado['ok']) && ! empty($decodificado['contenido_base64'])) {
-                $carpeta = WRITEPATH . 'uploads/marangatu_excel/' . $empresa['contador_id'];
-                if (! is_dir($carpeta)) {
-                    mkdir($carpeta, 0755, true);
-                }
-
-                $nombreOriginal = basename((string) ($decodificado['nombre_archivo'] ?? 'comprobantes.xlsx'));
-                $ruta           = $carpeta . '/' . $empresa['id'] . '_' . $tipoRegistro . '_' . date('YmdHis') . '_' . $nombreOriginal;
-
-                file_put_contents($ruta, base64_decode((string) $decodificado['contenido_base64']));
-                $exitoso = true;
-            } else {
-                $error = $decodificado['error'] ?? 'Respuesta inesperada de la API';
-            }
-        } catch (Throwable $e) {
-            $error = $e->getMessage();
-            log_message('error', 'MarangatuClient::descargarExcelComprobantesRegistrados: ' . $e->getMessage());
-        }
-
-        $duracionMs = (int) round((microtime(true) - $inicio) * 1000);
+        $resultado = $this->ejecutarTrabajoComprobantes($empresa, [
+            'operacion'   => 'completo',
+            'fecha_desde' => $fechaDesde,
+            'fecha_hasta' => $fechaHasta,
+            'anio'        => $anio,
+            'mes'         => $mes,
+            'imputar'     => $imputar,
+            'obligacion'  => $obligacion,
+        ], 2400, $progreso);
         $this->asegurarConexionDb();
 
-        model(MarangatuConsulta::class)->insert([
-            'empresa_id'  => (int) $empresa['id'],
-            'tipo'        => 'excel_comprobantes_registrados',
-            'parametros'  => json_encode(['tipo_registro' => $tipoRegistro, 'fecha_desde' => $fechaDesde, 'fecha_hasta' => $fechaHasta], JSON_UNESCAPED_UNICODE),
-            'exitoso'     => $exitoso ? 1 : 0,
-            'respuesta'   => $exitoso ? ($ruta ?? 'sin comprobantes en el período') : $error,
-            'duracion_ms' => $duracionMs,
-        ]);
+        $registrar = function (string $operacion, string $tipoRegistro, bool $ok, mixed $respuesta, int $duracionMs) use ($empresa, $fechaDesde, $fechaHasta, $anio, $mes, $obligacion): void {
+            $esExcel = $operacion === 'excel';
+            model(MarangatuConsulta::class)->insert([
+                'empresa_id'  => (int) $empresa['id'],
+                'tipo'        => $esExcel ? 'excel_comprobantes_registrados' : 'imputacion_' . strtolower($tipoRegistro),
+                'parametros'  => json_encode($esExcel
+                    ? ['tipo_registro' => $tipoRegistro, 'fecha_desde' => $fechaDesde, 'fecha_hasta' => $fechaHasta]
+                    : ['anio' => $anio, 'mes' => $mes, 'obligacion' => $obligacion], JSON_UNESCAPED_UNICODE),
+                'exitoso'     => $ok ? 1 : 0,
+                'respuesta'   => $esExcel ? $respuesta : json_encode($respuesta, JSON_UNESCAPED_UNICODE),
+                'duracion_ms' => $duracionMs,
+            ]);
+        };
 
-        return $exitoso ? ['ok' => true, 'ruta' => $ruta, 'sin_comprobantes' => $ruta === null] : ['ok' => false, 'error' => $error ?? 'Error desconocido'];
+        if (empty($resultado['ok']) || ! is_array($resultado['pasos'] ?? null)) {
+            $error = $resultado['error'] ?? 'Respuesta inesperada de la API';
+            // Un solo intento de ingreso = una sola fila, en el primer paso.
+            $registrar($imputar ? 'imputar' : 'excel', 'COMPRAS', false, $error, (int) round((microtime(true) - $inicio) * 1000));
+
+            return ['ok' => false, 'error' => $error];
+        }
+
+        $pasos = [];
+        foreach ($resultado['pasos'] as $paso) {
+            if ($paso['operacion'] === 'excel' && ! empty($paso['ok']) && empty($paso['sin_comprobantes'])) {
+                $paso = $this->guardarExcel($empresa, $paso);
+            }
+
+            $ok        = ! empty($paso['ok']);
+            $respuesta = $ok ? $paso : ($paso['error'] ?? 'Error desconocido');
+            if ($ok && $paso['operacion'] === 'excel') {
+                $respuesta = $paso['ruta'] ?? 'sin comprobantes en el período';
+            }
+            $registrar($paso['operacion'], $paso['tipo_registro'], $ok, $respuesta, (int) ($paso['duracion_ms'] ?? 0));
+            $pasos[] = $paso;
+        }
+
+        return ['ok' => true, 'pasos' => $pasos];
     }
 
-    /**
-     * Imputa (modo "Imputar todo") los comprobantes virtuales/electrónicos
-     * de Compras o Ventas de un período hacia una o más obligaciones (IVA
-     * GENERAL / IRP-RSP / IRE / No Imputar) — a diferencia del resto de
-     * esta clase, ESCRIBE de verdad ante el SET (no es una consulta).
-     * Validado en vivo de punta a punta contra tres cuentas reales
-     * distintas, incluyendo un caso con dos obligaciones activas a la vez.
-     *
-     * $obligacion es OPCIONAL: si se omite (null), el microservicio detecta
-     * solas TODAS las obligaciones activas leyendo "Mi Perfil > Obligaciones"
-     * del propio RUC antes de imputar (IVA GENERAL/IRP-RSP/IRE son
-     * checkboxes independientes en Marangatú, no una elección única — ver
-     * _detectar_obligaciones_activas en el microservicio) — no hace falta
-     * configurar a mano qué obligación corresponde a cada empresa. Pasarla
-     * explícita sigue funcionando como override manual (fuerza una sola).
-     *
-     * @return array{ok: bool, sin_pendientes?: bool, sin_obligacion_detectada?: bool, obligaciones_usadas?: list<string>, cantidad_comprobantes?: int, monto_total?: int, mensaje?: string, error?: string}
-     */
-    public function imputarComprobantes(array $empresa, string $tipoRegistro, int $anio, int $mes, ?string $obligacion = null): array
+    /** Guarda en writable/ el Excel que vino en base64 y lo reemplaza por su 'ruta' en el paso. */
+    private function guardarExcel(array $empresa, array $paso): array
     {
-        if (empty($empresa['marangatu_pass'])) {
-            return ['ok' => false, 'error' => 'Esta empresa no tiene configurada la clave de Marangatú (Editar empresa → Portales fiscales).'];
+        $contenido = base64_decode((string) ($paso['contenido_base64'] ?? ''), true);
+        $nombre    = basename((string) ($paso['nombre_archivo'] ?? 'comprobantes.xlsx'));
+        unset($paso['contenido_base64']);
+
+        $carpeta = WRITEPATH . 'uploads/marangatu_excel/' . $empresa['contador_id'];
+        if (! is_dir($carpeta)) {
+            mkdir($carpeta, 0755, true);
+        }
+        $ruta = $carpeta . '/' . $empresa['id'] . '_' . $paso['tipo_registro'] . '_' . date('YmdHis') . '_' . $nombre;
+
+        if ($contenido === false || $contenido === '' || file_put_contents($ruta, $contenido) === false) {
+            return ['ok' => false, 'error' => 'No se pudo guardar el Excel descargado'] + $paso;
         }
 
-        $inicio    = microtime(true);
-        $exitoso   = false;
-        $resultado = null;
-        $error     = null;
-
-        try {
-            $decodificado = $this->ejecutarTrabajoComprobantes($empresa, [
-                'operacion'     => 'imputar',
-                'tipo_registro' => $tipoRegistro,
-                'anio'          => $anio,
-                'mes'           => $mes,
-                'obligacion'    => $obligacion,
-            ], 900);
-
-            if (is_array($decodificado) && ! empty($decodificado['ok'])) {
-                $exitoso   = true;
-                $resultado = $decodificado;
-            } else {
-                $error = $decodificado['error'] ?? 'Respuesta inesperada de la API';
-            }
-        } catch (Throwable $e) {
-            $error = $e->getMessage();
-            log_message('error', 'MarangatuClient::imputarComprobantes: ' . $e->getMessage());
-        }
-
-        $duracionMs = (int) round((microtime(true) - $inicio) * 1000);
-        $this->asegurarConexionDb();
-
-        model(MarangatuConsulta::class)->insert([
-            'empresa_id'  => (int) $empresa['id'],
-            'tipo'        => 'imputacion_' . strtolower($tipoRegistro),
-            'parametros'  => json_encode(['anio' => $anio, 'mes' => $mes, 'obligacion' => $obligacion], JSON_UNESCAPED_UNICODE),
-            'exitoso'     => $exitoso ? 1 : 0,
-            'respuesta'   => json_encode($exitoso ? $resultado : $error, JSON_UNESCAPED_UNICODE),
-            'duracion_ms' => $duracionMs,
-        ]);
-
-        return $exitoso ? $resultado : ['ok' => false, 'error' => $error ?? 'Error desconocido'];
+        return ['ruta' => $ruta] + $paso;
     }
 
     /**
@@ -860,7 +832,7 @@ class MarangatuClient
      * @return array el resultado del login-service (con 'ok'), o
      *               ['ok' => false, 'error' => ...]
      */
-    private function ejecutarTrabajoComprobantes(array $empresa, array $parametros, int $limiteSegundos): array
+    private function ejecutarTrabajoComprobantes(array $empresa, array $parametros, int $limiteSegundos, ?callable $progreso = null): array
     {
         $credenciales = ['usuario' => $empresa['ruc'], 'clave' => $empresa['marangatu_pass']];
         $inicio       = $this->postProxy('/comprobantes-virtuales-iniciar.php', $credenciales + $parametros);
@@ -871,6 +843,7 @@ class MarangatuClient
 
         $limite         = time() + $limiteSegundos;
         $fallosSeguidos = 0;
+        $pasoAnterior   = null;
 
         while (time() < $limite) {
             sleep(5);
@@ -885,6 +858,12 @@ class MarangatuClient
                 continue;
             }
             $fallosSeguidos = 0;
+
+            $pasoActual = $estado['paso_actual'] ?? null;
+            if ($progreso && $pasoActual !== null && $pasoActual !== $pasoAnterior && ($estado['estado'] ?? '') === 'en_progreso') {
+                $progreso((string) $pasoActual, (int) ($estado['pasos_completados'] ?? 0), (int) ($estado['pasos_totales'] ?? 0));
+                $pasoAnterior = $pasoActual;
+            }
 
             if (($estado['estado'] ?? '') === 'completo') {
                 $resultado = $estado['resultado'] ?? null;

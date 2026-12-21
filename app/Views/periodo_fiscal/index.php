@@ -1193,14 +1193,12 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     });
     document.getElementById('btnCerrarComprobantesVirtuales').addEventListener('click', () => location.reload());
 
-    // Pasos en el orden en que el comando los escribe en el log.
-    function pasosDelLog(log) {
-      const sinImputar = log.includes('SIN imputar');
-      const pasos = sinImputar
-        ? ['Descargando compras de Marangatú…', 'Descargando ventas de Marangatú…']
-        : ['Descargando compras de Marangatú…', 'Imputando compras en Marangatú…', 'Descargando ventas de Marangatú…', 'Imputando ventas en Marangatú…'];
-      const hechos = (log.match(/ · (COMPRAS|VENTAS): /g) || []).length;
-      return { pasos, hechos: Math.min(hechos, pasos.length) };
+    // Último paso que informó el comando en el log: "[1/4] Descargando compras..."
+    function pasoDelLog(log) {
+      const lineas = [...log.matchAll(/^\[(\d+)\/(\d+)\] (.+)$/gm)];
+      if (!lineas.length) return { hechos: 0, total: 4, texto: 'Iniciando sesión en Marangatú…' };
+      const [, hechos, total, texto] = lineas[lineas.length - 1];
+      return { hechos: Number(hechos), total: Number(total) || 4, texto };
     }
 
     function terminarCv(ok, mensaje) {
@@ -1239,11 +1237,11 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
         return;
       }
 
-      const { pasos, hechos } = pasosDelLog(log);
+      const { hechos, total, texto } = pasoDelLog(log);
       // Cada paso cuenta entero al terminar; medio paso mientras corre,
       // para que la barra no quede quieta durante los minutos de login.
-      barraCv.style.width = Math.round(((hechos + 0.5) / pasos.length) * 100) + '%';
-      pasoCv.textContent = `Paso ${Math.min(hechos + 1, pasos.length)} de ${pasos.length}: ${pasos[Math.min(hechos, pasos.length - 1)]}`;
+      barraCv.style.width = Math.round(((hechos + 0.5) / total) * 100) + '%';
+      pasoCv.textContent = `Paso ${Math.min(hechos + 1, total)} de ${total}: ${texto}`;
       const transcurrido = inicioCvMs ? Math.round((Date.now() - inicioCvMs) / 1000) : null;
       estadoCv.textContent = (transcurrido !== null ? `${Math.floor(transcurrido / 60)}:${String(transcurrido % 60).padStart(2, '0')} transcurridos. ` : '')
         + 'Cada paso tarda uno o dos minutos. Podés cerrar esta ventana: la importación sigue en el servidor.';
