@@ -611,7 +611,19 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
   const dialogImagenes   = document.getElementById('dialogImagenes');
   const formPdf          = document.getElementById('formPdf');
   const formImagenes     = document.getElementById('formImagenes');
-  const csrfInputGlobal  = document.querySelector('input[name="<?= esc(csrf_token()) ?>"]');
+
+  // El filtro CSRF regenera el token en CADA POST válido, así que toda la
+  // página comparte uno solo: cuando cada botón guardaba su propia copia,
+  // usar uno (ej. "Presentar DJ IVA") dejaba vencidos a los demás (ej.
+  // "Presentar talón RG 90") hasta recargar.
+  const csrfInputs = document.querySelectorAll('input[name="<?= esc(csrf_token()) ?>"]');
+  let csrfActual   = csrfInputs.length ? csrfInputs[0].value : '';
+
+  function actualizarCsrf(token) {
+    if (! token) return;
+    csrfActual = token;
+    csrfInputs.forEach((input) => { input.value = token; });
+  }
 
   const dialogProgreso    = document.getElementById('dialogProgresoLote');
   const progresoTexto     = document.getElementById('progresoLoteTexto');
@@ -661,14 +673,6 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
       btnProgresoListo.textContent = 'Cerrar';
     }
 
-    // el filtro CSRF regenera el token en CADA request válida — con el
-    // form normal alcanza con pisar el hidden <input> (ver actualizarCsrf()
-    // en cargar.php), pero acá no hay hidden input por request: se seguía
-    // usando el valor viejo del token para la 2ª página en adelante y
-    // todo reventaba con 403 "The action you requested is not allowed".
-    // Por eso se trackea en esta variable, no en el DOM.
-    let csrfActual = csrfInputGlobal ? csrfInputGlobal.value : '';
-
     // "Subiendo..." y "Separando/preparando..." son la MISMA request al
     // servidor (subirPdf()/subirImagenes() sube y arma el lote en una
     // sola llamada) — pero con XMLHttpRequest el navegador sí nos avisa
@@ -710,7 +714,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
 
     subida
       .then(async (res) => {
-        if (res.csrf_token) csrfActual = res.csrf_token;
+        actualizarCsrf(res.csrf_token);
 
         if (! res.ok) {
           terminarConError(res.error || 'No se pudo procesar la carga.');
@@ -748,7 +752,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
               },
             });
             const pageRes = await r2.json();
-            if (pageRes.csrf_token) csrfActual = pageRes.csrf_token;
+            actualizarCsrf(pageRes.csrf_token);
 
             if (pageRes.ok && pageRes.estado === 'listo' && pageRes.calidad_lectura) {
               resumen[pageRes.calidad_lectura] = (resumen[pageRes.calidad_lectura] || 0) + 1;
@@ -804,7 +808,6 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
   // existente de ComprobantesController::eliminar() (soft delete, mismo
   // criterio que el resto del sistema) vía fetch, no navegación, para
   // quedarse en el hub en vez de saltar al listado general de comprobantes.
-  const csrfInput = document.querySelector('input[name="<?= esc(csrf_token()) ?>"]');
   document.querySelectorAll('.btn-eliminar-rechazado').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (! confirm('¿Eliminar definitivamente este comprobante? No se puede deshacer desde acá.')) return;
@@ -812,7 +815,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
       fetch(btn.dataset.url, {
         method: 'POST',
         headers: {
-          '<?= esc(csrf_header()) ?>': csrfInput ? csrfInput.value : '',
+          '<?= esc(csrf_header()) ?>': csrfActual,
           'X-Requested-With': 'XMLHttpRequest',
         },
       }).then(() => location.reload());
@@ -826,7 +829,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
       fetch(btn.dataset.url, {
         method: 'POST',
         headers: {
-          '<?= esc(csrf_header()) ?>': csrfInput ? csrfInput.value : '',
+          '<?= esc(csrf_header()) ?>': csrfActual,
           'X-Requested-With': 'XMLHttpRequest',
         },
       }).then(() => location.reload());
@@ -890,7 +893,6 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
   const cerrarDjIvaWrap   = document.getElementById('presentarDjIvaCerrarWrap');
 
   if (btnAbrirDjIva) {
-    let csrfDjIva   = csrfInputGlobal ? csrfInputGlobal.value : '';
     let inicioDjIvaMs = null;
     let djIvaCancelado = false;
 
@@ -1002,11 +1004,11 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
           headers: {
             'Content-Type': 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
-            '<?= esc(csrf_header()) ?>': csrfDjIva,
+            '<?= esc(csrf_header()) ?>': csrfActual,
           },
         });
         const res = await r.json();
-        if (res.csrf_token) csrfDjIva = res.csrf_token;
+        actualizarCsrf(res.csrf_token);
 
         if (!res.ok) {
           terminarDjIvaConError(res.error || 'No se pudo iniciar la presentación.');
@@ -1034,7 +1036,6 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     const okTalon        = document.getElementById('presentarTalonOkWrap');
     const errorTalon     = document.getElementById('presentarTalonErrorWrap');
     const cerrarTalon    = document.getElementById('presentarTalonCerrarWrap');
-    let csrfTalon = csrfInputGlobal ? csrfInputGlobal.value : '';
     let inicioTalonMs = null;
     let talonCancelado = false;
 
@@ -1124,11 +1125,11 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
           headers: {
             'Content-Type': 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
-            '<?= esc(csrf_header()) ?>': csrfTalon,
+            '<?= esc(csrf_header()) ?>': csrfActual,
           },
         });
         const res = await r.json();
-        if (res.csrf_token) csrfTalon = res.csrf_token;
+        actualizarCsrf(res.csrf_token);
         if (!res.ok) { terminarTalonConError(res.error || 'No se pudo iniciar la presentación.'); return; }
         pollearTalon(res.job_id);
       } catch (err) {
@@ -1155,7 +1156,6 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     const errorCv    = document.getElementById('cvErrorWrap');
     const cerrarCv   = document.getElementById('cvCerrarWrap');
     const urlCv      = `<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/procesar-comprobantes-virtuales') ?>`;
-    let csrfCv = csrfInputGlobal ? csrfInputGlobal.value : '';
     let inicioCvMs = null;
     // El polling sigue solo mientras su job sea el actual del diálogo (un
     // evento 'close' que llega tarde no corta el job siguiente).
@@ -1259,12 +1259,12 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
           headers: {
             'Content-Type': 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
-            '<?= esc(csrf_header()) ?>': csrfCv,
+            '<?= esc(csrf_header()) ?>': csrfActual,
           },
           body: JSON.stringify({ imputar: document.getElementById('cvImputar').checked }),
         });
         const res = await r.json();
-        if (res.csrf_token) csrfCv = res.csrf_token;
+        actualizarCsrf(res.csrf_token);
         if (!res.ok) { terminarCv(false, res.error || 'No se pudo iniciar.'); return; }
         cvJobActual = res.job_id;
         pollearCv(res.job_id);
