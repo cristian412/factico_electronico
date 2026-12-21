@@ -43,7 +43,8 @@ class MarangatuClient
     private string $baseUrl;
     private string $internalKey;
 
-    public function __construct(?CURLRequest $http = null)
+    /** @param int|null $usuarioId quién queda como autor de los documentos cuando no hay sesión web (CLI) */
+    public function __construct(?CURLRequest $http = null, private ?int $usuarioId = null)
     {
         $this->http = $http ?? service('curlrequest');
 
@@ -382,7 +383,7 @@ class MarangatuClient
             }
 
             if (in_array($decodificado['estado'] ?? null, ['completo', 'error'], true)) {
-                $documentoId = $this->registrarPresentacionDjUnaVez($empresa, $jobId, $periodo, $decodificado);
+                $documentoId = $this->unaVez($jobId, fn () => $this->registrarPresentacionDjUnaVez($empresa, $jobId, $periodo, $decodificado));
                 if ($documentoId) {
                     $decodificado['resultado']['documento_id'] = $documentoId;
                 }
@@ -416,7 +417,7 @@ class MarangatuClient
             ->first();
 
         if ($yaRegistrado) {
-            return null;
+            return $this->respuestaRegistrada($yaRegistrado)['documento_id'] ?? null;
         }
 
         $exitoso   = ($estado['estado'] ?? null) === 'completo';
@@ -442,6 +443,7 @@ class MarangatuClient
 
             if ($pdfBase64) {
                 $documentoId = $this->guardarDeclaracionNormalizada($empresa, $periodo, $pdfBase64, $resultado['numero_orden'] ?? null);
+                $resultado   = ['documento_id' => $documentoId] + $resultado;
             }
         }
 
@@ -455,6 +457,35 @@ class MarangatuClient
         ]);
 
         return $documentoId;
+    }
+
+    /**
+     * Ejecuta $registrar de a uno por job: el resultado lo buscan a la vez el
+     * navegador y marangatu:seguir-presentacion, y sin esto podían guardar
+     * el mismo documento dos veces.
+     */
+    private function unaVez(string $jobId, callable $registrar): mixed
+    {
+        $candado = fopen(WRITEPATH . 'cache/presentacion_' . (crc32($jobId) % 16) . '.lock', 'c');
+        if ($candado) {
+            flock($candado, LOCK_EX);
+        }
+
+        try {
+            return $registrar();
+        } finally {
+            if ($candado) {
+                fclose($candado);
+            }
+        }
+    }
+
+    /** Lo que se guardó en `respuesta` la primera vez que se registró una presentación. */
+    private function respuestaRegistrada(array $fila): array
+    {
+        $datos = json_decode((string) $fila['respuesta'], true);
+
+        return is_array($datos) ? $datos : [];
     }
 
     /**
@@ -502,7 +533,7 @@ class MarangatuClient
                 'tipo_documento_id' => (int) $tipo['id'],
                 'periodo'           => $periodo,
                 'observacion'       => $observacion,
-                'usuario_id'        => session()->get('usuario_id'),
+                'usuario_id'        => $this->usuarioId ?? session()->get('usuario_id'),
             ], true);
             if (! $id) {
                 return null;
@@ -597,7 +628,7 @@ class MarangatuClient
             }
 
             if (in_array($decodificado['estado'] ?? null, ['completo', 'error'], true)) {
-                $guardado = $this->registrarPresentacionTalonUnaVez($empresa, $jobId, $periodo, $decodificado);
+                $guardado = $this->unaVez($jobId, fn () => $this->registrarPresentacionTalonUnaVez($empresa, $jobId, $periodo, $decodificado));
                 if ($guardado !== null) {
                     $decodificado['resultado'] += $guardado;
                 }
@@ -631,7 +662,7 @@ class MarangatuClient
             ->first();
 
         if ($yaRegistrado) {
-            return null;
+            return array_intersect_key($this->respuestaRegistrada($yaRegistrado), ['documento_id' => 1, 'constancia_existente' => 1]) ?: null;
         }
 
         $exitoso   = ($estado['estado'] ?? null) === 'completo';
@@ -668,6 +699,7 @@ class MarangatuClient
                         . ($fecha ? ", presentado en Marangatú el {$fecha}" : '') . '.',
                 );
             }
+            $resultado = $guardado + $resultado;
         }
 
         $modelo->insert([

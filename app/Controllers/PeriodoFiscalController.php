@@ -444,6 +444,7 @@ class PeriodoFiscalController extends BaseController
         ];
 
         $resultado = (new \App\Libraries\Integraciones\MarangatuClient())->iniciarPresentacionDjIva($empresa, $anio, $mes, $casillas);
+        $this->seguirPresentacion('dj_iva', $empresa, $periodo, $resultado);
 
         return $this->response->setJSON($resultado + ['csrf_token' => csrf_hash()]);
     }
@@ -478,6 +479,7 @@ class PeriodoFiscalController extends BaseController
         [$anio, $mes] = array_map('intval', explode('-', $periodo));
 
         $resultado = (new \App\Libraries\Integraciones\MarangatuClient())->iniciarPresentacionTalon($empresa, $anio, $mes);
+        $this->seguirPresentacion('talon', $empresa, $periodo, $resultado);
 
         return $this->response->setJSON($resultado + ['csrf_token' => csrf_hash()]);
     }
@@ -490,6 +492,27 @@ class PeriodoFiscalController extends BaseController
         $resultado = (new \App\Libraries\Integraciones\MarangatuClient())->obtenerEstadoPresentacionTalon($empresa, $jobId, $periodo);
 
         return $this->response->setJSON($resultado);
+    }
+
+    /**
+     * Deja un proceso en el servidor esperando el resultado de la
+     * presentación recién iniciada, para que se guarde aunque se cierre la
+     * ventana o el navegador (ver SeguirPresentacionMarangatu).
+     */
+    private function seguirPresentacion(string $tipo, array $empresa, string $periodo, array $inicio): void
+    {
+        if (empty($inicio['ok']) || empty($inicio['job_id'])) {
+            return;
+        }
+
+        exec('nohup ' . escapeshellarg($this->phpCli()) . ' ' . escapeshellarg(ROOTPATH . 'spark')
+            . ' marangatu:seguir-presentacion'
+            . ' --tipo ' . escapeshellarg($tipo)
+            . ' --empresa ' . (int) $empresa['id']
+            . ' --periodo ' . escapeshellarg($periodo)
+            . ' --job ' . escapeshellarg((string) $inicio['job_id'])
+            . ' --usuario ' . (int) session()->get('usuario_id')
+            . ' >> ' . escapeshellarg(WRITEPATH . 'logs/seguir-presentaciones.log') . ' 2>&1 < /dev/null &');
     }
 
     /**

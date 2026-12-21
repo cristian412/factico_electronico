@@ -360,7 +360,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
       <div style="background:var(--paper-100);border-radius:999px;height:10px;overflow:hidden;margin:14px 0">
         <div id="presentarTalonBarra" style="background:var(--accent);height:100%;width:0%;transition:width .4s ease"></div>
       </div>
-      <p class="hint" id="presentarTalonEta" style="color:var(--ink-400)">Esto puede tardar más de un minuto. No cierres esta ventana.</p>
+      <p class="hint" id="presentarTalonEta" style="color:var(--ink-400)">Esto puede tardar más de un minuto. Si cerrás esta ventana, sigue en el servidor y el documento se guarda igual.</p>
       <div id="presentarTalonOkWrap" class="alert alert-success" style="display:none;margin-top:14px"></div>
       <div id="presentarTalonErrorWrap" class="alert alert-error" style="display:none;margin-top:14px"></div>
       <div id="presentarTalonCerrarWrap" style="display:none;margin-top:16px;text-align:right">
@@ -391,7 +391,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
       <div style="background:var(--paper-100);border-radius:999px;height:10px;overflow:hidden;margin:14px 0">
         <div id="presentarDjIvaBarra" style="background:var(--accent);height:100%;width:0%;transition:width .4s ease"></div>
       </div>
-      <p class="hint" id="presentarDjIvaEta" style="color:var(--ink-400)">Esto puede tardar más de un minuto. No cierres esta ventana.</p>
+      <p class="hint" id="presentarDjIvaEta" style="color:var(--ink-400)">Esto puede tardar más de un minuto. Si cerrás esta ventana, sigue en el servidor y el documento se guarda igual.</p>
       <div id="presentarDjIvaOkWrap" class="alert alert-success" style="display:none;margin-top:14px"></div>
       <div id="presentarDjIvaErrorWrap" class="alert alert-error" style="display:none;margin-top:14px"></div>
       <div id="presentarDjIvaCerrarWrap" style="display:none;margin-top:16px;text-align:right">

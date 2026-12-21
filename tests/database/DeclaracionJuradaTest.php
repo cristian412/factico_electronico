@@ -147,7 +147,8 @@ final class DeclaracionJuradaTest extends CIUnitTestCase
         unlink($ruta);
 
         // El mismo job polleado otra vez no vuelve a guardar el PDF.
-        (new MarangatuClient($http))->obtenerEstadoPresentacionDjIva($empresa, 'job-pdf-1', '2026-11');
+        $repetido = (new MarangatuClient($http))->obtenerEstadoPresentacionDjIva($empresa, 'job-pdf-1', '2026-11');
+        $this->assertSame((int) $documento['id'], $repetido['resultado']['documento_id']);
         $this->assertSame(1, model(Documento::class)->where('empresa_id', $empresaId)->countAllResults());
     }
 }

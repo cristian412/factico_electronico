@@ -113,7 +113,9 @@ final class TalonRg90Test extends CIUnitTestCase
         $this->assertStringNotContainsString('comprobante_pdf_base64', (string) $consulta['respuesta']);
 
         // El mismo job polleado otra vez no guarda otro documento.
-        $cliente->obtenerEstadoPresentacionTalon($empresa, 'job-talon-1', '2026-11');
+        $repetido = $cliente->obtenerEstadoPresentacionTalon($empresa, 'job-talon-1', '2026-11');
+        // ...pero informa el ya guardado (pudo guardarlo antes el seguimiento del servidor).
+        $this->assertSame((int) $documento['id'], $repetido['resultado']['documento_id']);
         $this->assertSame(1, model(Documento::class)->where('empresa_id', $empresa['id'])->countAllResults());
         $this->assertSame(1, model(MarangatuConsulta::class)->where('empresa_id', $empresa['id'])->countAllResults());
     }
