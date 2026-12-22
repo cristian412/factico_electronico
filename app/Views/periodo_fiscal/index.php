@@ -144,22 +144,33 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
           <td class="num strong"><?= number_format($d['iva_5'], 0, ',', '.') ?></td>
           <td class="num strong"><?= number_format($d['exento'], 0, ',', '.') ?></td>
         </tr>
-        <?php if ($resumenIva['saldo_favor_anterior'] > 0): ?>
-          <tr title="Saldo a favor del contribuyente que quedó del período anterior — se descuenta del IVA de este período">
-            <td class="strong">Saldo a favor mes anterior</td>
+        <?php
+          // Lo que se descuenta del IVA del período, cada cosa en su fila. El total suma 10% + 5%
+          // en el cartel de abajo; acá se resta en la columna de IVA 10%, como siempre.
+          $descuentos = array_filter([
+              ['Saldo a favor mes anterior', $resumenIva['saldo_favor_anterior'], 'Saldo a favor del contribuyente que quedó del período anterior — se descuenta del IVA de este período (casilla 46)'],
+              ['Saldo de retenciones mes anterior', $resumenIva['saldo_financiero_anterior'], 'Retenciones de meses anteriores que superaron el impuesto — se descuentan de este período (casilla 51)'],
+              ['Retenciones recibidas (' . $resumenIva['retenciones_cantidad'] . ')', $resumenIva['retenciones'], 'IVA que ya le retuvieron a la empresa este mes — se descuenta del IVA a pagar (casilla 52)'],
+          ], static fn ($fila) => $fila[1] > 0);
+        ?>
+        <?php foreach ($descuentos as [$etiqueta, $monto, $ayuda]): ?>
+          <tr title="<?= esc($ayuda) ?>">
+            <td class="strong"><?= esc($etiqueta) ?></td>
             <td class="num">—</td>
             <td class="num">—</td>
-            <td class="num strong" style="color:var(--success-600)">-<?= number_format($resumenIva['saldo_favor_anterior'], 0, ',', '.') ?></td>
+            <td class="num strong" style="color:var(--success-600)">-<?= number_format($monto, 0, ',', '.') ?></td>
             <td class="num">—</td>
             <td class="num">—</td>
             <td class="num">—</td>
             <td class="num">—</td>
           </tr>
+        <?php endforeach; ?>
+        <?php if ($descuentos): ?>
           <tr style="border-top:2px solid var(--line)">
             <td class="strong">Total del período</td>
             <td class="num strong"><?= number_format($d['gravado_10'], 0, ',', '.') ?></td>
             <td class="num strong"><?= number_format($d['base_imponible_10'], 0, ',', '.') ?></td>
-            <td class="num strong"><?= number_format($d['iva_10'] - $resumenIva['saldo_favor_anterior'], 0, ',', '.') ?></td>
+            <td class="num strong"><?= number_format($d['iva_10'] - array_sum(array_column($descuentos, 1)), 0, ',', '.') ?></td>
             <td class="num strong"><?= number_format($d['gravado_5'], 0, ',', '.') ?></td>
             <td class="num strong"><?= number_format($d['base_imponible_5'], 0, ',', '.') ?></td>
             <td class="num strong"><?= number_format($d['iva_5'], 0, ',', '.') ?></td>
@@ -171,7 +182,16 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
   </div>
   <?php $netoIva = $resumenIva['neto_iva']; ?>
   <div class="resumen-iva-pie">
-    <?php $conArrastre = $resumenIva['saldo_favor_anterior'] > 0 ? ' (incluye Gs. ' . number_format($resumenIva['saldo_favor_anterior'], 0, ',', '.') . ' de saldo a favor del mes anterior)' : ''; ?>
+    <?php
+      $partes = [];
+      if ($resumenIva['saldo_favor_anterior'] + $resumenIva['saldo_financiero_anterior'] > 0) {
+          $partes[] = 'Gs. ' . number_format($resumenIva['saldo_favor_anterior'] + $resumenIva['saldo_financiero_anterior'], 0, ',', '.') . ' de saldo a favor del mes anterior';
+      }
+      if ($resumenIva['retenciones'] > 0) {
+          $partes[] = 'Gs. ' . number_format($resumenIva['retenciones'], 0, ',', '.') . ' de retenciones';
+      }
+      $conArrastre = $partes ? ' (ya descuenta ' . implode(' y ', $partes) . ')' : '';
+    ?>
     <?php if ($netoIva > 0): ?>
       <div class="alert alert-error" style="margin:0">
         <b>IVA a favor del Fisco: Gs. <?= number_format($netoIva, 0, ',', '.') ?></b> — es lo que hay que pagar en la declaración de este período (IVA 10% + IVA 5%, Ventas menos Compras)<?= $conArrastre ?>.
@@ -220,6 +240,18 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
           <td class="strong">46</td>
           <td>Saldo del período anterior</td>
           <td class="num"><?= number_format($resumenIva['saldo_favor_anterior'], 0, ',', '.') ?></td>
+        </tr>
+        <?php if ($resumenIva['saldo_financiero_anterior'] > 0): ?>
+          <tr>
+            <td class="strong">51</td>
+            <td>Saldo de retenciones del período anterior</td>
+            <td class="num"><?= number_format($resumenIva['saldo_financiero_anterior'], 0, ',', '.') ?></td>
+          </tr>
+        <?php endif; ?>
+        <tr>
+          <td class="strong">52</td>
+          <td>Retenciones computables</td>
+          <td class="num"><?= number_format($resumenIva['retenciones'], 0, ',', '.') ?></td>
         </tr>
       </tbody>
     </table>
@@ -529,7 +561,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
   <form action="<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/marangatu') ?>" method="post" enctype="multipart/form-data" style="padding:20px">
     <?= csrf_field() ?>
     <h3 style="margin-top:0">Importar planilla de Marangatú</h3>
-    <p class="hint">El "Detalle de Comprobantes Registrados" (.xlsx) que se descarga de Marangatú para esta empresa y período.</p>
+    <p class="hint">El "Detalle de Comprobantes Registrados" (.xlsx) que se descarga de Marangatú para esta empresa y período. También acepta el listado de retenciones recibidas ("Documentos Virtuales").</p>
     <div class="field">
       <label for="marangatuArchivo">Archivo (.xlsx)</label>
       <input type="file" id="marangatuArchivo" name="planilla" accept=".xlsx" required style="width:100%">

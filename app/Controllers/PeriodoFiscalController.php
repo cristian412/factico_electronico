@@ -4,11 +4,13 @@ namespace App\Controllers;
 
 use App\Libraries\Comprobantes\ExportadorRegistroSet;
 use App\Libraries\Comprobantes\ImportadorMarangatu;
+use App\Libraries\Comprobantes\ImportadorRetenciones;
 use App\Libraries\Comprobantes\LoteImportador;
 use App\Models\Comprobante;
 use App\Models\Documento;
 use App\Models\Empresa;
 use App\Models\MarangatuConsulta;
+use App\Models\RetencionRecibida;
 use App\Models\TipoDocumento;
 use App\Models\Usuario;
 use CodeIgniter\Exceptions\PageNotFoundException;
@@ -202,6 +204,25 @@ class PeriodoFiscalController extends BaseController
         return $this->response->setJSON(['ok' => true, 'csrf_token' => csrf_hash()] + $lote);
     }
 
+    private function respuestaRetenciones(array $resumen, int $empresaId, string $periodo)
+    {
+        $mensaje = sprintf(
+            '%d retención(es) nueva(s), %d ya estaban cargadas. IVA retenido en este archivo: Gs. %s.',
+            $resumen['nuevas'],
+            $resumen['ya_existian'],
+            number_format($resumen['iva'], 0, ',', '.')
+        );
+        if ($resumen['anuladas']) {
+            $mensaje .= " {$resumen['anuladas']} no aceptada(s) o anulada(s), no se cuentan.";
+        }
+        if ($resumen['con_error']) {
+            $mensaje .= ' ' . count($resumen['con_error']) . ' fila(s) con error: '
+                . implode(' — ', array_map(static fn ($e) => "fila {$e['fila']}: {$e['motivo']}", array_slice($resumen['con_error'], 0, 5)));
+        }
+
+        return redirect()->to(site_url("empresas/{$empresaId}/periodo/{$periodo}"))->with($resumen['con_error'] ? 'error' : 'success', $mensaje);
+    }
+
     public function importarMarangatu($empresaId, $periodo)
     {
         $empresa = $this->empresaOFalla($empresaId);
@@ -219,7 +240,16 @@ class PeriodoFiscalController extends BaseController
         $archivo->move($carpetaTmp, $nombreTmp);
         $rutaTmp = $carpetaTmp . '/' . $nombreTmp;
 
+        // el mismo botón acepta el listado de retenciones recibidas: se
+        // reconoce por sus columnas, no hay que elegir nada.
         try {
+            if (ImportadorRetenciones::reconoce($rutaTmp)) {
+                $retenciones = (new ImportadorRetenciones())->importar($rutaTmp, (int) $empresa['id'], $periodo);
+                @unlink($rutaTmp);
+
+                return $this->respuestaRetenciones($retenciones, (int) $empresa['id'], $periodo);
+            }
+
             $resumen = (new ImportadorMarangatu())->importar($rutaTmp, (int) $empresa['id'], $periodo);
         } catch (\Throwable $e) {
             @unlink($rutaTmp);
@@ -443,6 +473,15 @@ class PeriodoFiscalController extends BaseController
             '46'  => $resumenIva['saldo_favor_anterior'],
         ];
 
+        // Rubro 5. Solo si hay algo que cargar: con 0 no se toca lo que
+        // Marangatú pudiera traer ya completo en esas casillas.
+        if ($resumenIva['saldo_financiero_anterior'] > 0) {
+            $casillas['51'] = $resumenIva['saldo_financiero_anterior'];
+        }
+        if ($resumenIva['retenciones'] > 0) {
+            $casillas['52'] = $resumenIva['retenciones'];
+        }
+
         $resultado = (new \App\Libraries\Integraciones\MarangatuClient())->iniciarPresentacionDjIva($empresa, $anio, $mes, $casillas);
         $this->seguirPresentacion('dj_iva', $empresa, $periodo, $resultado);
 
@@ -653,7 +692,7 @@ class PeriodoFiscalController extends BaseController
     /**
      * Solo sobre aprobados — son los que cuentan para la declaración de IVA
      * (punto 5 del pedido). $profundidadMax limita cuántos períodos hacia
-     * atrás se puede ir arrastrando saldo a favor (ver saldoFavorAnterior),
+     * atrás se puede ir arrastrando saldo a favor (ver saldosAnteriores),
      * para no recorrer todo el historial de la empresa en cada carga.
      */
     private function resumenIva(array $aprobados, int $empresaId, string $periodo, int $profundidadMax = 36): array
@@ -703,9 +742,26 @@ class PeriodoFiscalController extends BaseController
         // Arrastre: si el período anterior cerró a favor del contribuyente,
         // ese crédito se resta acá (pedido explícito, 2026-12-09) — "neto_iva"
         // pasa a ser el saldo final del período, ya con el arrastre aplicado.
-        $resumen['saldo_favor_anterior'] = $this->saldoFavorAnterior($empresaId, $periodo, $profundidadMax);
-        $resumen['neto_iva_propio']      = $netoPropio;
-        $resumen['neto_iva']             = $netoPropio - $resumen['saldo_favor_anterior'];
+        //
+        // El Formulario 120 lleva dos saldos separados, y uno no pasa al
+        // otro ("No trasladable al Rubro 4"):
+        //   - técnico (casilla 46): compras que superaron a las ventas;
+        //   - financiero (casilla 51): retenciones que superaron al impuesto.
+        $anterior    = $this->saldosAnteriores($empresaId, $periodo, $profundidadMax);
+        $retenciones = model(RetencionRecibida::class)->totalesDelPeriodo($empresaId, $periodo);
+
+        $trasTecnico = $netoPropio - $anterior['tecnico'];
+        $determinado = max(0, $trasTecnico); // casilla 55
+        $aFavor      = $anterior['financiero'] + $retenciones['iva'];
+
+        $resumen['saldo_favor_anterior']      = $anterior['tecnico'];
+        $resumen['saldo_financiero_anterior'] = $anterior['financiero'];
+        $resumen['retenciones']               = $retenciones['iva'];
+        $resumen['retenciones_cantidad']      = $retenciones['cantidad'];
+        $resumen['neto_iva_propio']           = $netoPropio;
+        $resumen['neto_iva']                  = $trasTecnico - $aFavor;
+        $resumen['saldo_tecnico_siguiente']    = max(0, -$trasTecnico);
+        $resumen['saldo_financiero_siguiente'] = max(0, $aFavor - $determinado);
 
         return $resumen;
     }
@@ -715,13 +771,18 @@ class PeriodoFiscalController extends BaseController
      * anteriores (crédito fiscal que no se "pierde" de un mes a otro, se
      * sigue restando hasta consumirse). Recursivo porque el saldo del mes
      * anterior puede a su vez traer arrastre de meses más viejos todavía;
-     * corta apenas un período no tiene comprobantes aprobados (no hay más
-     * historial que arrastrar) o se agota $profundidadMax.
+     * corta apenas un período no tiene comprobantes aprobados ni
+     * retenciones (no hay más historial que arrastrar) o se agota
+     * $profundidadMax.
+     *
+     * @return array{tecnico: int, financiero: int}
      */
-    private function saldoFavorAnterior(int $empresaId, string $periodo, int $profundidadMax): int
+    private function saldosAnteriores(int $empresaId, string $periodo, int $profundidadMax): array
     {
+        $sinSaldo = ['tecnico' => 0, 'financiero' => 0];
+
         if ($profundidadMax <= 0) {
-            return 0;
+            return $sinSaldo;
         }
 
         $periodoAnterior = date('Y-m', strtotime($periodo . '-01 -1 month'));
@@ -732,13 +793,13 @@ class PeriodoFiscalController extends BaseController
             ->where('estado_verificacion', 'aprobado')
             ->findAll();
 
-        if (! $aprobadosAnterior) {
-            return 0;
+        if (! $aprobadosAnterior && ! model(RetencionRecibida::class)->totalesDelPeriodo($empresaId, $periodoAnterior)['cantidad']) {
+            return $sinSaldo;
         }
 
         $resumenAnterior = $this->resumenIva($aprobadosAnterior, $empresaId, $periodoAnterior, $profundidadMax - 1);
 
-        return $resumenAnterior['neto_iva'] < 0 ? (int) abs($resumenAnterior['neto_iva']) : 0;
+        return ['tecnico' => $resumenAnterior['saldo_tecnico_siguiente'], 'financiero' => $resumenAnterior['saldo_financiero_siguiente']];
     }
 
     private function empresaOFalla($empresaId): array
