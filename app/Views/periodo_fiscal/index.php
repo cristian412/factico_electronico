@@ -26,7 +26,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     <button type="button" class="btn btn-ghost" id="btnAbrirImagenes">Subir imágenes</button>
     <button type="button" class="btn btn-primary" id="btnAbrirMarangatu">Importar Marangatú</button>
     <?php if ($periodoTerminado): ?>
-      <button type="button" class="btn btn-ghost" id="btnAbrirComprobantesVirtuales" data-abrir-importacion title="Corre ahora, para esta empresa y este período, el bot mensual que baja de Marangatú los comprobantes virtuales de Compras y Ventas y los imputa">Importación automática</button>
+      <button type="button" class="btn btn-ghost" id="btnAbrirComprobantesVirtuales" data-abrir-importacion title="Corre ahora, para esta empresa y este período, el bot mensual que baja de Marangatú los comprobantes virtuales de Compras y Ventas y los imputa"><?= ! $estadoImportacion ? 'Importación automática' : ($estadoImportacion['ok'] ? 'Importar de nuevo' : 'Reintentar importación') ?></button>
     <?php endif; ?>
     <?php if ($registroSetHabilitado): ?>
       <a href="<?= site_url('empresas/' . $empresaActiva['id'] . '/periodo/' . $periodo . '/registro-set') ?>" class="btn btn-danger" title="Descarga el .zip con el Registro SET del período (solo comprobantes aprobados y no virtuales/electrónicos)">Descargar Registro SET</a>
@@ -48,15 +48,10 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
   </div>
 <?php elseif ($estadoImportacion): ?>
   <div class="alert <?= $estadoImportacion['ok'] ? 'alert-success' : 'alert-error' ?>" style="margin-bottom:16px">
-    <div style="display:flex;gap:12px;align-items:flex-start;justify-content:space-between">
-      <strong>
-        <?= $estadoImportacion['ok'] ? '✅ La importación automática de Marangatú de este período fue satisfactoria' : '❌ La importación automática de Marangatú de este período tuvo errores' ?>
-        <span style="font-weight:400">(último intento: <?= esc($estadoImportacion['fecha']) ?>)</span>
-      </strong>
-      <?php if ($periodoTerminado): ?>
-        <button type="button" class="btn btn-ghost btn-sm" data-abrir-importacion><?= $estadoImportacion['ok'] ? 'Importar de nuevo' : 'Reintentar' ?></button>
-      <?php endif; ?>
-    </div>
+    <strong>
+      <?= $estadoImportacion['ok'] ? '✅ La importación automática de Marangatú de este período fue satisfactoria' : '❌ La importación automática de Marangatú de este período tuvo errores' ?>
+      <span style="font-weight:400">(último intento: <?= esc($estadoImportacion['fecha']) ?>)</span>
+    </strong>
     <ul style="margin:8px 0 0;padding-left:18px">
       <?php foreach ($estadoImportacion['pasos'] as $paso): ?>
         <li><?= $paso['ok'] ? '✅' : '❌' ?> <strong><?= esc($paso['etiqueta']) ?>:</strong> <?= esc($paso['detalle']) ?>
