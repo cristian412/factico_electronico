@@ -4,6 +4,7 @@ namespace App\Libraries\Integraciones;
 
 use App\Models\Comprobante;
 use App\Models\MarangatuConsulta;
+use App\Models\RetencionRecibida;
 use DateTimeImmutable;
 use DateTimeZone;
 
@@ -23,6 +24,7 @@ class EstadoImportacionMarangatu
         'excel_COMPRAS'      => 'Compras · descarga e importación',
         'imputacion_ventas'  => 'Ventas · imputación en Marangatú',
         'excel_VENTAS'       => 'Ventas · descarga e importación',
+        'excel_RETENCIONES'  => 'Retenciones recibidas · descarga e importación',
     ];
 
     /**
@@ -80,7 +82,7 @@ class EstadoImportacionMarangatu
         if ($tipo === 'excel_comprobantes_registrados') {
             $tipoRegistro = strtoupper((string) ($parametros['tipo_registro'] ?? ''));
 
-            return in_array($tipoRegistro, ['COMPRAS', 'VENTAS'], true) ? 'excel_' . $tipoRegistro : null;
+            return in_array($tipoRegistro, ['COMPRAS', 'VENTAS', 'RETENCIONES'], true) ? 'excel_' . $tipoRegistro : null;
         }
 
         return $tipo;
@@ -107,6 +109,13 @@ class EstadoImportacionMarangatu
         if (str_starts_with($clave, 'excel_')) {
             if (! $fila['exitoso']) {
                 return $this->recortar($respuesta);
+            }
+            if ($clave === 'excel_RETENCIONES') {
+                $retenciones = model(RetencionRecibida::class)->totalesDelPeriodo($empresaId, $periodo);
+
+                return $retenciones['cantidad']
+                    ? "{$retenciones['cantidad']} retención(es) en FACTICO, IVA Gs. " . number_format($retenciones['iva'], 0, ',', '.') . '.'
+                    : 'No hay retenciones recibidas en el período.';
             }
             if (str_contains($respuesta, 'sin comprobantes')) {
                 return 'Marangatú no tiene comprobantes registrados en el período.';

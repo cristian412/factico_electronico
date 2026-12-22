@@ -106,4 +106,16 @@ final class EstadoImportacionMarangatuTest extends CIUnitTestCase
         $this->assertFalse($estado['pasos'][1]['ok']);
         $this->assertSame('RuntimeError: No se pudo capturar el token t3 tras el login', $estado['pasos'][1]['detalle']);
     }
+
+    public function testLasRetencionesSonUnPasoMas(): void
+    {
+        $empresaId = $this->empresa();
+        $this->consulta($empresaId, 'excel_comprobantes_registrados', $this->excel('VENTAS'), true, 'sin comprobantes en el período');
+        $this->consulta($empresaId, 'excel_comprobantes_registrados', $this->excel('RETENCIONES'), true, 'sin comprobantes en el período');
+
+        $pasos = (new EstadoImportacionMarangatu())->delPeriodo($empresaId, '2026-11')['pasos'];
+
+        $this->assertCount(2, $pasos);
+        $this->assertSame('No hay retenciones recibidas en el período.', $pasos[1]['detalle']);
+    }
 }

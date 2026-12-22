@@ -3,6 +3,7 @@
 namespace App\Commands;
 
 use App\Libraries\Comprobantes\ImportadorMarangatu;
+use App\Libraries\Comprobantes\ImportadorRetenciones;
 use App\Libraries\Integraciones\MarangatuClient;
 use App\Libraries\TenantContext;
 use App\Models\Empresa;
@@ -37,7 +38,10 @@ use Throwable;
  *      el archivo a mano. Va DESPUÉS de imputar: el Excel solo lista lo
  *      ya imputado (si no, lo recién imputado quedaba afuera).
  *
- * Los cuatro pasos de una empresa van en UNA sola sesión de Marangatú. Un
+ *   3. Descarga el listado de retenciones recibidas ("Documentos Virtuales")
+ *      y lo carga con ImportadorRetenciones: van a la casilla 52 de la DJ IVA.
+ *
+ * Todos los pasos de una empresa van en UNA sola sesión de Marangatú. Un
  * paso fallido no aborta el resto. Si lo que falla es el ingreso, no se
  * vuelve a intentar: se sigue con la próxima empresa, salvo que Marangatú
  * pida el Código de Seguridad (captcha) — ahí se corta la corrida entera,
@@ -247,6 +251,8 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
         foreach ($resultado['pasos'] as $paso) {
             if ($paso['operacion'] === 'imputar') {
                 $this->informarImputacion($empresa, $paso);
+            } elseif ($paso['tipo_registro'] === 'RETENCIONES') {
+                $this->importarRetenciones($empresa, $paso, $periodo);
             } else {
                 $this->importarExcel($empresa, $paso, $periodo, $importador);
             }
@@ -299,6 +305,40 @@ class ProcesarComprobantesVirtualesMarangatu extends BaseCommand
             log_message('error', "ProcesarComprobantesVirtualesMarangatu importar({$empresa['id']},{$paso['tipo_registro']}): " . $e->getMessage());
             CLI::write("{$prefijo}: ERROR al importar el Excel descargado — {$e->getMessage()}", 'red');
             $this->anotarFallo($empresa, "{$paso['tipo_registro']}: no se pudo importar el Excel — {$e->getMessage()}");
+        }
+    }
+
+    /** Una fila que no se entiende es un fallo: lo que falte sale de menos en la declaración. */
+    private function importarRetenciones(array $empresa, array $paso, string $periodo): void
+    {
+        $prefijo = "{$empresa['razon_social']} · RETENCIONES";
+
+        if (empty($paso['ok'])) {
+            CLI::write("{$prefijo}: ERROR al descargar el listado — {$paso['error']}", 'red');
+            $this->anotarFallo($empresa, "RETENCIONES: no se pudo descargar el listado — {$paso['error']}");
+
+            return;
+        }
+        if (! empty($paso['sin_comprobantes'])) {
+            CLI::write("{$prefijo}: no hay retenciones recibidas en el período.", 'green');
+
+            return;
+        }
+
+        try {
+            $resumen = (new ImportadorRetenciones())->importar($paso['ruta'], (int) $empresa['id'], $periodo);
+        } catch (Throwable $e) {
+            log_message('error', "ProcesarComprobantesVirtualesMarangatu importar({$empresa['id']},RETENCIONES): " . $e->getMessage());
+            CLI::write("{$prefijo}: ERROR al importar el listado — {$e->getMessage()}", 'red');
+            $this->anotarFallo($empresa, "RETENCIONES: no se pudo importar el listado — {$e->getMessage()}");
+
+            return;
+        }
+
+        CLI::write("{$prefijo}: {$resumen['nuevas']} nueva(s), {$resumen['ya_existian']} ya existían, {$resumen['anuladas']} anulada(s). IVA retenido: Gs. " . number_format($resumen['iva'], 0, ',', '.') . '.', 'green');
+        foreach ($resumen['con_error'] as $error) {
+            CLI::write("{$prefijo}: ERROR en la fila {$error['fila']} — {$error['motivo']}", 'red');
+            $this->anotarFallo($empresa, "RETENCIONES: fila {$error['fila']} sin importar — {$error['motivo']}");
         }
     }
 

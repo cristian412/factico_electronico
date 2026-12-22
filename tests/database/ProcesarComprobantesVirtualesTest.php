@@ -137,4 +137,28 @@ final class ProcesarComprobantesVirtualesTest extends CIUnitTestCase
 
         $this->assertFalse($this->sesiones[0][5]);
     }
+
+    public function testLasRetencionesSeCarganYUnaFilaIlegibleSeAvisa(): void
+    {
+        $libro = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $libro->getActiveSheet()->setTitle('Datos')->fromArray([
+            ['Tipo', 'Estado', 'Fecha de Anulación', 'Comprobante', 'RUC Informante', 'Informante', 'RUC Informado', 'Fecha Emisión', 'Total Renta', 'Comprobante Venta', 'Timbrado', 'Retenido IVA'],
+            ['RETENCION', 'Aceptado', null, '001-001-0000001', '80000001', 'AGENTE SA', '1234567', '13/11/2026', 0, '001-001-0000280', '111', 18059],
+            ['RETENCION', 'Aceptado', null, '001-001-0000002', '80000001', 'AGENTE SA', '1234567', '13/11/2026', 0, '001-001-0000281', '111', 'ilegible'],
+        ], null, 'A1', true);
+        $ruta = tempnam(sys_get_temp_dir(), 'ret') . '.xlsx';
+        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($libro))->save($ruta);
+
+        // La segunda empresa recibe el mismo archivo, que no es de su RUC: no carga nada.
+        $fallos = $this->correr(['ok' => true, 'pasos' => [
+            ['operacion' => 'excel', 'tipo_registro' => 'RETENCIONES', 'ok' => true, 'ruta' => $ruta],
+        ]], EXIT_ERROR, 2);
+        unlink($ruta);
+
+        $this->assertCount(2, $fallos);
+        $this->assertStringContainsString('fila 3 sin importar', $fallos[0]['detalle']);
+        $this->assertStringContainsString('No se importó nada', $fallos[1]['detalle']);
+        $filas = $this->db->table('retenciones_recibidas')->get()->getResultArray();
+        $this->assertSame([18059], array_map('intval', array_column($filas, 'iva')));
+    }
 }
