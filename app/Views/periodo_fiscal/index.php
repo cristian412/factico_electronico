@@ -9,6 +9,8 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
 
 <?= $this->section('content') ?>
 
+<?php // .periodo-arriba (app.src.css): versión compacta para que el Resumen de IVA entre completo sin scroll. ?>
+<div class="periodo-arriba">
 <div class="page-head">
   <div>
     <h1><?= esc($titulo) ?></h1>
@@ -168,7 +170,7 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     </table>
   </div>
   <?php $netoIva = $resumenIva['neto_iva']; ?>
-  <div style="padding:14px 22px 18px">
+  <div class="resumen-iva-pie">
     <?php $conArrastre = $resumenIva['saldo_favor_anterior'] > 0 ? ' (incluye Gs. ' . number_format($resumenIva['saldo_favor_anterior'], 0, ',', '.') . ' de saldo a favor del mes anterior)' : ''; ?>
     <?php if ($netoIva > 0): ?>
       <div class="alert alert-error" style="margin:0">
@@ -184,6 +186,8 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
       </div>
     <?php endif; ?>
   </div>
+</div>
+
 </div>
 
 <div class="card" style="margin-bottom:20px">
