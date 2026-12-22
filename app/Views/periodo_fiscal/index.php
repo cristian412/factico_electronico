@@ -47,18 +47,44 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     <button type="button" class="btn btn-ghost btn-sm" data-abrir-importacion data-job="<?= esc($jobComprobantesEnCurso) ?>">Ver progreso</button>
   </div>
 <?php elseif ($estadoImportacion): ?>
-  <div class="alert <?= $estadoImportacion['ok'] ? 'alert-success' : 'alert-error' ?>" style="margin-bottom:16px">
-    <strong>
-      <?= $estadoImportacion['ok'] ? '✅ La importación automática de Marangatú de este período fue satisfactoria' : '❌ La importación automática de Marangatú de este período tuvo errores' ?>
-      <span style="font-weight:400">(último intento: <?= esc($estadoImportacion['fecha']) ?>)</span>
-    </strong>
+  <?php // Si salió bien se puede minimizar; con errores queda siempre abierto. ?>
+  <?php $minimizable = $estadoImportacion['ok']; ?>
+  <<?= $minimizable ? 'details open' : 'div' ?> id="avisoImportacion" class="alert <?= $minimizable ? 'alert-success' : 'alert-error' ?>" style="display:block;margin-bottom:16px" data-clave="<?= esc('aviso-importacion:' . $empresaActiva['id'] . ':' . $periodo) ?>" data-intento="<?= esc($estadoImportacion['fecha']) ?>">
+    <<?= $minimizable ? 'summary style="cursor:pointer;display:flex;gap:12px;justify-content:space-between;list-style:none"' : 'div' ?>>
+      <strong>
+        <?= $minimizable ? '✅ La importación automática de Marangatú de este período fue satisfactoria' : '❌ La importación automática de Marangatú de este período tuvo errores' ?>
+        <span style="font-weight:400">(último intento: <?= esc($estadoImportacion['fecha']) ?>)</span>
+      </strong>
+      <?php if ($minimizable): ?><span id="avisoImportacionAccion" style="white-space:nowrap;text-decoration:underline">Minimizar</span><?php endif; ?>
+    </<?= $minimizable ? 'summary' : 'div' ?>>
     <ul style="margin:8px 0 0;padding-left:18px">
       <?php foreach ($estadoImportacion['pasos'] as $paso): ?>
         <li><?= $paso['ok'] ? '✅' : '❌' ?> <strong><?= esc($paso['etiqueta']) ?>:</strong> <?= esc($paso['detalle']) ?>
           <?php if ($paso['fecha'] !== $estadoImportacion['fecha']): ?><span style="opacity:.7">(<?= esc($paso['fecha']) ?>)</span><?php endif; ?></li>
       <?php endforeach; ?>
     </ul>
-  </div>
+  </<?= $minimizable ? 'details' : 'div' ?>>
+  <?php if ($minimizable): ?>
+  <script>
+    // Va acá y no al final de la página para que, si estaba minimizado, no
+    // se vea abrirse y cerrarse. Se recuerda por intento: una importación
+    // nueva vuelve a mostrarse abierta.
+    (function () {
+      const aviso  = document.getElementById('avisoImportacion');
+      const accion = document.getElementById('avisoImportacionAccion');
+      const { clave, intento } = aviso.dataset;
+      const rotular = () => { accion.textContent = aviso.open ? 'Minimizar' : 'Ver detalle'; };
+      try { aviso.open = localStorage.getItem(clave) !== intento; } catch (e) { /* sin almacenamiento: queda abierto */ }
+      rotular();
+      aviso.addEventListener('toggle', () => {
+        rotular();
+        try {
+          if (aviso.open) localStorage.removeItem(clave); else localStorage.setItem(clave, intento);
+        } catch (e) { /* no se recuerda, pero se minimiza igual */ }
+      });
+    })();
+  </script>
+  <?php endif; ?>
 <?php elseif ($periodoTerminado): ?>
   <div class="alert" style="background:var(--paper-100);display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px">
     <span>ℹ️ Todavía no hay ninguna importación automática de Marangatú para este período.</span>
