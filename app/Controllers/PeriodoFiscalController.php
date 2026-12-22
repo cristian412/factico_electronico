@@ -11,6 +11,7 @@ use App\Models\Documento;
 use App\Models\Empresa;
 use App\Models\MarangatuConsulta;
 use App\Models\RetencionRecibida;
+use App\Models\TipoComprobante;
 use App\Models\TipoDocumento;
 use App\Models\Usuario;
 use CodeIgniter\Exceptions\PageNotFoundException;
@@ -25,6 +26,8 @@ use CodeIgniter\Exceptions\PageNotFoundException;
  */
 class PeriodoFiscalController extends BaseController
 {
+    private ?int $idNotaCredito = null;
+
     public function index($empresaId, $periodo)
     {
         $empresa = $this->empresaOFalla($empresaId);
@@ -68,6 +71,7 @@ class PeriodoFiscalController extends BaseController
             'rechazados'    => $rechazados,
             'resumen'       => $this->resumenGeneral($comprobantes, $pendientes, $aprobados, $rechazados),
             'resumenIva'    => $resumenIva,
+            'casillasDj'    => $this->casillasDj($resumenIva),
             'verificado'    => (bool) $this->request->getGet('verificado'),
             'documentosPeriodo' => $documentosPeriodo,
             'tiposDocumento'    => model(TipoDocumento::class)->where('nombre !=', 'Sin definir')->orderBy('nombre')->findAll(),
@@ -465,21 +469,13 @@ class PeriodoFiscalController extends BaseController
 
         [$anio, $mes] = array_map('intval', explode('-', $periodo));
 
-        $casillas = [
-            '10'  => $resumenIva['ventas']['base_imponible_10'],
-            '151' => $resumenIva['ventas']['base_imponible_5'],
-            '35'  => $resumenIva['compras']['base_imponible_10'],
-            '32'  => $resumenIva['compras']['base_imponible_5'],
-            '46'  => $resumenIva['saldo_favor_anterior'],
-        ];
-
-        // Rubro 5. Solo si hay algo que cargar: con 0 no se toca lo que
-        // Marangatú pudiera traer ya completo en esas casillas.
-        if ($resumenIva['saldo_financiero_anterior'] > 0) {
-            $casillas['51'] = $resumenIva['saldo_financiero_anterior'];
-        }
-        if ($resumenIva['retenciones'] > 0) {
-            $casillas['52'] = $resumenIva['retenciones'];
+        // Las básicas van siempre; el resto solo si hay algo que cargar: con
+        // 0 no se toca lo que Marangatú pudiera traer ya completo.
+        $casillas = [];
+        foreach ($this->casillasDj($resumenIva) as $numero => $casilla) {
+            if ($casilla['monto'] > 0 || in_array($numero, [10, 151, 35, 32, 46], true)) {
+                $casillas[(string) $numero] = $casilla['monto'];
+            }
         }
 
         $resultado = (new \App\Libraries\Integraciones\MarangatuClient())->iniciarPresentacionDjIva($empresa, $anio, $mes, $casillas);
@@ -702,6 +698,15 @@ class PeriodoFiscalController extends BaseController
             'ventas'  => ['gravado_10' => 0, 'base_imponible_10' => 0, 'iva_10' => 0, 'gravado_5' => 0, 'base_imponible_5' => 0, 'iva_5' => 0, 'exento' => 0],
         ];
 
+        // Aparte de las facturas: en el Formulario 120 las notas de crédito van
+        // en su propio renglón. En Ventas están las RECIBIDAS (devuelven
+        // crédito fiscal) y en Compras las EMITIDAS, igual que en Marangatú.
+        $notas = [
+            'ventas'  => ['base_10' => 0, 'base_5' => 0],
+            'compras' => ['base_10' => 0, 'base_5' => 0],
+        ];
+        $idNotaCredito = $this->idNotaCredito();
+
         foreach ($aprobados as $fila) {
             $libro = $fila['tipo_registro'] === 'ventas' ? 'ventas' : ($fila['tipo_registro'] === 'compras' ? 'compras' : null);
             if (! $libro) {
@@ -722,7 +727,13 @@ class PeriodoFiscalController extends BaseController
             $resumen[$libro]['base_imponible_5']  += $g5 - $i5;
             $resumen[$libro]['iva_5']             += $i5;
             $resumen[$libro]['exento']            += (int) $fila['exento'];
+
+            if ($idNotaCredito !== null && (int) $fila['tipo_comprobante_id'] === $idNotaCredito) {
+                $notas[$libro]['base_10'] += $g10 - $i10;
+                $notas[$libro]['base_5']  += $g5 - $i5;
+            }
         }
+        $resumen['notas_credito'] = $notas;
 
         // Débito fiscal (ventas) menos crédito fiscal (compras) — lo que
         // se termina liquidando a la SET, columna por columna (positivo
@@ -800,6 +811,43 @@ class PeriodoFiscalController extends BaseController
         $resumenAnterior = $this->resumenIva($aprobadosAnterior, $empresaId, $periodoAnterior, $profundidadMax - 1);
 
         return ['tecnico' => $resumenAnterior['saldo_tecnico_siguiente'], 'financiero' => $resumenAnterior['saldo_financiero_siguiente']];
+    }
+
+    private function idNotaCredito(): ?int
+    {
+        $this->idNotaCredito ??= (int) (model(TipoComprobante::class)->where('nombre', 'NOTA DE CRÉDITO')->first()['id'] ?? 0);
+
+        return $this->idNotaCredito ?: null;
+    }
+
+    /**
+     * Casillas del Formulario 120 que se cargan al presentar, en el orden
+     * del formulario. Es la única fuente: la usan la tabla del período y
+     * presentarDjIvaIniciar(), para que se presente lo mismo que se ve.
+     *
+     * @return array<int, array{concepto: string, monto: int}>
+     */
+    private function casillasDj(array $resumenIva): array
+    {
+        $ventas  = $resumenIva['ventas'];
+        $compras = $resumenIva['compras'];
+        $notas   = $resumenIva['notas_credito'];
+
+        $casillas = [
+            10  => ['Ventas Base Imponible al 10%', $ventas['base_imponible_10'] - $notas['ventas']['base_10']],
+            151 => ['Ventas Base Imponible al 5%', $ventas['base_imponible_5'] - $notas['ventas']['base_5']],
+            15  => ['Notas de crédito recibidas, Base Imponible al 10%', $notas['ventas']['base_10']],
+            155 => ['Notas de crédito recibidas, Base Imponible al 5%', $notas['ventas']['base_5']],
+            35  => ['Compras Base Imponible al 10%', $compras['base_imponible_10'] - $notas['compras']['base_10']],
+            32  => ['Compras Base Imponible al 5%', $compras['base_imponible_5'] - $notas['compras']['base_5']],
+            37  => ['Notas de crédito emitidas, Base Imponible al 10%', $notas['compras']['base_10']],
+            34  => ['Notas de crédito emitidas, Base Imponible al 5%', $notas['compras']['base_5']],
+            46  => ['Saldo del período anterior', $resumenIva['saldo_favor_anterior']],
+            51  => ['Saldo de retenciones del período anterior', $resumenIva['saldo_financiero_anterior']],
+            52  => ['Retenciones computables', $resumenIva['retenciones']],
+        ];
+
+        return array_map(static fn ($c) => ['concepto' => $c[0], 'monto' => (int) $c[1]], $casillas);
     }
 
     private function empresaOFalla($empresaId): array

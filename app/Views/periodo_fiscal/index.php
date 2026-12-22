@@ -216,43 +216,14 @@ $urlPeriodo = static fn (string $p) => site_url('empresas/' . $empresaActiva['id
     <table>
       <thead><tr><th>Casilla</th><th>Concepto</th><th class="num">Monto</th></tr></thead>
       <tbody>
-        <tr>
-          <td class="strong">10</td>
-          <td>Ventas Base Imponible al 10%</td>
-          <td class="num"><?= number_format($resumenIva['ventas']['base_imponible_10'], 0, ',', '.') ?></td>
-        </tr>
-        <tr>
-          <td class="strong">151</td>
-          <td>Ventas Base Imponible al 5%</td>
-          <td class="num"><?= number_format($resumenIva['ventas']['base_imponible_5'], 0, ',', '.') ?></td>
-        </tr>
-        <tr>
-          <td class="strong">35</td>
-          <td>Compras Base Imponible al 10%</td>
-          <td class="num"><?= number_format($resumenIva['compras']['base_imponible_10'], 0, ',', '.') ?></td>
-        </tr>
-        <tr>
-          <td class="strong">32</td>
-          <td>Compras Base Imponible al 5%</td>
-          <td class="num"><?= number_format($resumenIva['compras']['base_imponible_5'], 0, ',', '.') ?></td>
-        </tr>
-        <tr>
-          <td class="strong">46</td>
-          <td>Saldo del período anterior</td>
-          <td class="num"><?= number_format($resumenIva['saldo_favor_anterior'], 0, ',', '.') ?></td>
-        </tr>
-        <?php if ($resumenIva['saldo_financiero_anterior'] > 0): ?>
+        <?php foreach ($casillasDj as $numero => $casilla): ?>
+          <?php if ($casilla['monto'] <= 0 && ! in_array($numero, [10, 151, 35, 32, 46, 52], true)) { continue; } ?>
           <tr>
-            <td class="strong">51</td>
-            <td>Saldo de retenciones del período anterior</td>
-            <td class="num"><?= number_format($resumenIva['saldo_financiero_anterior'], 0, ',', '.') ?></td>
+            <td class="strong"><?= $numero ?></td>
+            <td><?= esc($casilla['concepto']) ?></td>
+            <td class="num"><?= number_format($casilla['monto'], 0, ',', '.') ?></td>
           </tr>
-        <?php endif; ?>
-        <tr>
-          <td class="strong">52</td>
-          <td>Retenciones computables</td>
-          <td class="num"><?= number_format($resumenIva['retenciones'], 0, ',', '.') ?></td>
-        </tr>
+        <?php endforeach; ?>
       </tbody>
     </table>
   </div>

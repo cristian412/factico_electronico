@@ -164,4 +164,23 @@ final class RetencionesRecibidasTest extends CIUnitTestCase
 
         $this->assertSame(4000, $this->resumen('2026-12')['saldo_financiero_anterior']);
     }
+
+    public function testLasNotasDeCreditoVanEnSusCasillasSinCambiarElIva(): void
+    {
+        $nota = (int) model(TipoComprobante::class)->insert(['nombre' => 'NOTA DE CRÉDITO'], true);
+        foreach ([['ventas', $this->tipoId, 110000, 0], ['ventas', $nota, 11000, 2100], ['compras', $this->tipoId, 55000, 0], ['compras', $nota, 22000, 4200]] as [$libro, $tipo, $g10, $g5]) {
+            model(Comprobante::class)->insert([
+                'empresa_id' => $this->empresaId, 'tipo_comprobante_id' => $tipo, 'tipo_registro' => $libro, 'razon_social' => 'X',
+                'identificador' => '80099999-1', 'fecha_emision' => '2026-11-10', 'gravado_10' => $g10, 'gravado_5' => $g5, 'estado_verificacion' => 'aprobado',
+            ]);
+        }
+
+        $resumen  = $this->resumen('2026-11');
+        $casillas = (new ReflectionMethod(PeriodoFiscalController::class, 'casillasDj'))->invoke(new PeriodoFiscalController(), $resumen);
+        $montos   = array_filter(array_map(static fn ($c) => $c['monto'], $casillas));
+
+        $this->assertSame([10 => 100000, 15 => 10000, 155 => 2000, 35 => 50000, 37 => 20000, 34 => 4000], $montos);
+        // débito 11.000 + 100, crédito 7.000 + 200: igual que sin separarlas
+        $this->assertSame(3900, $resumen['neto_iva']);
+    }
 }
